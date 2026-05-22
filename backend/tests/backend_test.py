@@ -208,6 +208,77 @@ def test_upload_and_download(session):
     assert r2.headers.get("content-type", "").startswith("image/")
 
 
+# ---------- Extras (extra expenses) ----------
+def test_create_minifigure_with_extras_profit(session):
+    """purchase=10 + extras [Versand:3] + sale=20 -> profit=7, total_cost=13, extras_total=3"""
+    payload = {
+        "sku": "TEST_EXTRAS_1",
+        "name": "TEST Extras Figure",
+        "theme": "Star Wars",
+        "purchase_price": 10.0,
+        "sale_price": 20.0,
+        "sale_date": "2025-08-01",
+        "sale_platform": "eBay",
+        "status": "sold",
+        "extras": [{"label": "Versand", "amount": 3.0}],
+    }
+    r = session.post(f"{API}/minifigures", json=payload, timeout=20)
+    assert r.status_code == 200, r.text
+    d = r.json()
+    CREATED_IDS.append(d["id"])
+    assert d["extras_total"] == 3.0
+    assert d["total_cost"] == 13.0
+    assert d["profit"] == 7.0
+    assert isinstance(d["extras"], list) and len(d["extras"]) == 1
+    assert d["extras"][0]["label"] == "Versand"
+    assert d["extras"][0]["amount"] == 3.0
+
+
+def test_update_extras_recomputes(session):
+    # create in-stock
+    r = session.post(f"{API}/minifigures", json={
+        "sku": "TEST_EXTRAS_UPD", "name": "TEST UpdExtras",
+        "purchase_price": 5.0, "status": "in_stock",
+    }, timeout=20)
+    fid = r.json()["id"]
+    CREATED_IDS.append(fid)
+    # update with two extras
+    r2 = session.put(f"{API}/minifigures/{fid}", json={
+        "extras": [
+            {"label": "Versand", "amount": 2.5},
+            {"label": "Reinigung", "amount": 1.0},
+        ],
+        "status": "sold", "sale_price": 15.0,
+        "sale_date": "2025-09-01", "sale_platform": "BrickLink",
+    }, timeout=20)
+    assert r2.status_code == 200
+    d = r2.json()
+    assert d["extras_total"] == 3.5
+    assert d["total_cost"] == 8.5
+    assert d["profit"] == 6.5
+    # verify persisted
+    r3 = session.get(f"{API}/minifigures/{fid}", timeout=20)
+    assert r3.json()["extras_total"] == 3.5
+    assert len(r3.json()["extras"]) == 2
+
+
+def test_analytics_summary_has_total_extras(session):
+    r = session.get(f"{API}/analytics/summary", timeout=20)
+    assert r.status_code == 200
+    d = r.json()
+    assert "total_extras" in d
+    assert d["total_extras"] >= 3.0  # from extras tests above
+
+
+def test_analytics_timeseries_has_cost(session):
+    r = session.get(f"{API}/analytics/timeseries", timeout=20)
+    assert r.status_code == 200
+    data = r.json()
+    if data:
+        assert "cost" in data[0]
+        assert "profit" in data[0]
+
+
 def test_delete_minifigure(session):
     r = session.post(f"{API}/minifigures", json={
         "sku": "TEST_DEL", "name": "TEST Delete", "purchase_price": 1.0

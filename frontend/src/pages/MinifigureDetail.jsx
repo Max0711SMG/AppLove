@@ -2,9 +2,10 @@ import React, { useEffect, useState } from "react";
 import { Link, useParams, useNavigate } from "react-router-dom";
 import { ArrowLeft, Edit3, Trash2, ImageOff } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
+import StatusBadge from "@/components/StatusBadge";
 import { getMinifigure, deleteMinifigure, fileUrl } from "@/lib/api";
 import { fmt } from "@/components/StatCard";
-import { StatusBadge } from "@/pages/Dashboard";
+import { t } from "@/lib/i18n";
 import { toast } from "sonner";
 
 export default function MinifigureDetail() {
@@ -17,31 +18,31 @@ export default function MinifigureDetail() {
     getMinifigure(id).then(setM).catch(() => navigate("/inventory"));
   }, [id, navigate]);
 
-  if (!m) return <div className="p-10 text-sm text-zinc-500">Loading…</div>;
+  if (!m) return <div className="p-10 text-sm text-zinc-500">{t.common.loading}</div>;
 
   const handleDelete = async () => {
-    if (!window.confirm("Delete this minifigure?")) return;
+    if (!window.confirm(t.common.confirm)) return;
     await deleteMinifigure(id);
-    toast.success("Deleted");
+    toast.success(t.common.deleted);
     navigate("/inventory");
   };
 
   return (
     <div data-testid="minifigure-detail-page">
       <PageHeader
-        overline={`Archive / ${m.sku}`}
+        overline={`SKU / ${m.sku}`}
         title={m.name}
         subtitle={m.theme}
         right={
           <div className="flex gap-2">
             <Link to="/inventory" className="border border-zinc-200 text-zinc-900 px-4 py-2.5 text-xs font-bold uppercase tracking-wider hover:border-zinc-950 transition-colors flex items-center gap-2">
-              <ArrowLeft className="w-3.5 h-3.5" /> Back
+              <ArrowLeft className="w-3.5 h-3.5" /> {t.common.back}
             </Link>
             <Link to={`/inventory/${id}/edit`} className="border border-zinc-200 text-zinc-900 px-4 py-2.5 text-xs font-bold uppercase tracking-wider hover:border-zinc-950 transition-colors flex items-center gap-2">
-              <Edit3 className="w-3.5 h-3.5" /> Edit
+              <Edit3 className="w-3.5 h-3.5" /> {t.common.edit}
             </Link>
             <button onClick={handleDelete} className="bg-[#E3000B] text-white px-4 py-2.5 text-xs font-bold uppercase tracking-wider hover:bg-red-800 transition-colors flex items-center gap-2">
-              <Trash2 className="w-3.5 h-3.5" /> Delete
+              <Trash2 className="w-3.5 h-3.5" /> {t.common.delete}
             </button>
           </div>
         }
@@ -53,7 +54,7 @@ export default function MinifigureDetail() {
             {m.images && m.images.length > 0 ? (
               <img src={fileUrl(m.images[active])} alt={m.name} className="w-full h-full object-cover" />
             ) : (
-              <div className="w-full h-full flex items-center justify-center bg-zinc-50">
+              <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-zinc-50 to-zinc-100">
                 <ImageOff className="w-16 h-16 text-zinc-300" strokeWidth={1} />
               </div>
             )}
@@ -79,29 +80,46 @@ export default function MinifigureDetail() {
             )}
           </div>
 
-          <Block title="Identification" code="01">
-            <Row label="SKU" value={m.sku} mono />
-            <Row label="Set ID" value={m.set_id || "—"} mono />
-            <Row label="Theme" value={m.theme || "—"} />
+          <Block title={t.detail.sec.ident} code="01">
+            <Row label={t.detail.sku} value={m.sku} mono />
+            <Row label={t.detail.setId} value={m.set_id || "—"} mono />
+            <Row label={t.detail.theme} value={m.theme || "—"} />
           </Block>
 
-          <Block title="Purchase" code="02">
-            <Row label="Cost" value={fmt(m.purchase_price)} mono />
-            <Row label="Date" value={m.purchase_date || "—"} mono />
-            <Row label="Platform" value={m.purchase_platform || "—"} />
-            <Row label="Seller" value={m.seller || "—"} />
+          <Block title={t.detail.sec.purchase} code="02">
+            <Row label={t.detail.cost} value={fmt(m.purchase_price)} mono />
+            <Row label={t.detail.date} value={m.purchase_date || "—"} mono />
+            <Row label={t.detail.platform} value={m.purchase_platform || "—"} />
+            <Row label={t.detail.seller} value={m.seller || "—"} />
           </Block>
 
-          <Block title="Sale" code="03">
-            <Row label="Price" value={m.sale_price !== null && m.sale_price !== undefined ? fmt(m.sale_price) : "—"} mono />
-            <Row label="Date" value={m.sale_date || "—"} mono />
-            <Row label="Platform" value={m.sale_platform || "—"} />
-            <Row label="Buyer" value={m.buyer || "—"} />
-            <Row label="Profit" value={m.profit !== null && m.profit !== undefined ? fmt(m.profit) : "—"} mono accent={m.profit !== null && m.profit !== undefined ? (m.profit >= 0 ? "#00963E" : "#E3000B") : null} />
+          <Block title={t.detail.sec.extras} code="03">
+            {m.extras && m.extras.length > 0 ? (
+              <>
+                {m.extras.map((e, i) => (
+                  <Row key={i} label={e.label || "—"} value={fmt(e.amount)} mono />
+                ))}
+                <div className="pt-2 mt-1 border-t border-zinc-200">
+                  <Row label={t.detail.extrasTotal} value={fmt(m.extras_total)} mono bold />
+                </div>
+              </>
+            ) : (
+              <div className="text-xs text-zinc-500">{t.detail.noExtras}</div>
+            )}
+          </Block>
+
+          <Block title={t.detail.sec.sale} code="04">
+            <Row label={t.detail.price} value={m.sale_price !== null && m.sale_price !== undefined ? fmt(m.sale_price) : "—"} mono />
+            <Row label={t.detail.date} value={m.sale_date || "—"} mono />
+            <Row label={t.detail.platform} value={m.sale_platform || "—"} />
+            <Row label={t.detail.buyer} value={m.buyer || "—"} />
+            <div className="pt-2 mt-1 border-t border-zinc-200">
+              <Row label={t.detail.profit} value={m.profit !== null && m.profit !== undefined ? fmt(m.profit) : "—"} mono bold accent={m.profit !== null && m.profit !== undefined ? (m.profit >= 0 ? "#00963E" : "#E3000B") : null} />
+            </div>
           </Block>
 
           {m.notes && (
-            <Block title="Notes" code="04">
+            <Block title={t.detail.sec.notes} code="05">
               <p className="text-sm text-zinc-700 leading-relaxed whitespace-pre-wrap">{m.notes}</p>
             </Block>
           )}
@@ -114,8 +132,8 @@ export default function MinifigureDetail() {
 function Block({ title, code, children }) {
   return (
     <div className="border border-zinc-200 bg-white">
-      <div className="border-b border-zinc-200 px-4 py-3 flex items-center gap-3">
-        <span className="font-mono-data text-[10px] uppercase tracking-[0.2em] text-zinc-400">/ {code}</span>
+      <div className="border-b border-zinc-100 px-4 py-3 flex items-center gap-3">
+        <span className="font-mono-data text-[10px] uppercase tracking-[0.22em] text-zinc-400">/ {code}</span>
         <h3 className="font-display text-base uppercase tracking-tight">{title}</h3>
       </div>
       <div className="p-4 space-y-2.5">{children}</div>
@@ -123,11 +141,11 @@ function Block({ title, code, children }) {
   );
 }
 
-function Row({ label, value, mono, accent }) {
+function Row({ label, value, mono, accent, bold }) {
   return (
-    <div className="flex items-center justify-between gap-3 border-b border-zinc-50 pb-2 last:border-0 last:pb-0">
+    <div className="flex items-center justify-between gap-3">
       <span className="font-mono-data text-[10px] uppercase tracking-[0.15em] text-zinc-500">{label}</span>
-      <span className={`${mono ? "font-mono-data" : ""} text-sm font-medium`} style={accent ? { color: accent } : {}}>{value}</span>
+      <span className={`${mono ? "font-mono-data" : ""} text-sm ${bold ? "font-bold" : "font-medium"}`} style={accent ? { color: accent } : {}}>{value}</span>
     </div>
   );
 }

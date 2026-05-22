@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, UploadFile, File, HTTPException, Response, Query
+from fastapi import FastAPI, APIRouter, UploadFile, File, HTTPException, Response
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -72,12 +72,17 @@ MIME = {
 
 
 # ============ Models ============
+class ExtraExpense(BaseModel):
+    label: str
+    amount: float = 0.0
+
+
 class MinifigureBase(BaseModel):
     sku: str
     name: str
     theme: Optional[str] = None
     set_id: Optional[str] = None
-    condition: Optional[str] = "Used"  # New, Used, Sealed, Custom
+    condition: Optional[str] = "Gebraucht - Top"
     purchase_price: float = 0.0
     purchase_date: Optional[str] = None
     purchase_platform: Optional[str] = None
@@ -88,7 +93,8 @@ class MinifigureBase(BaseModel):
     buyer: Optional[str] = None
     status: Literal["in_stock", "sold"] = "in_stock"
     notes: Optional[str] = ""
-    images: List[str] = Field(default_factory=list)  # storage paths
+    images: List[str] = Field(default_factory=list)
+    extras: List[ExtraExpense] = Field(default_factory=list)
 
 
 class MinifigureCreate(MinifigureBase):
@@ -112,6 +118,7 @@ class MinifigureUpdate(BaseModel):
     status: Optional[Literal["in_stock", "sold"]] = None
     notes: Optional[str] = None
     images: Optional[List[str]] = None
+    extras: Optional[List[ExtraExpense]] = None
 
 
 class Minifigure(MinifigureBase):
@@ -120,16 +127,28 @@ class Minifigure(MinifigureBase):
     created_at: str
     updated_at: str
     profit: Optional[float] = None
+    total_cost: float = 0.0
+    extras_total: float = 0.0
+
+
+def extras_total(doc: dict) -> float:
+    return round(sum(float(e.get("amount") or 0) for e in (doc.get("extras") or [])), 2)
+
+
+def total_cost(doc: dict) -> float:
+    return round(float(doc.get("purchase_price") or 0) + extras_total(doc), 2)
 
 
 def compute_profit(doc: dict) -> Optional[float]:
     if doc.get("status") == "sold" and doc.get("sale_price") is not None:
-        return round(float(doc["sale_price"]) - float(doc.get("purchase_price") or 0), 2)
+        return round(float(doc["sale_price"]) - total_cost(doc), 2)
     return None
 
 
 def serialize(doc: dict) -> dict:
     doc = {k: v for k, v in doc.items() if k != "_id"}
+    doc["extras_total"] = extras_total(doc)
+    doc["total_cost"] = total_cost(doc)
     doc["profit"] = compute_profit(doc)
     return doc
 
@@ -233,12 +252,14 @@ async def analytics_summary():
     total_items = len(docs)
     in_stock = [d for d in docs if d.get("status") == "in_stock"]
     sold = [d for d in docs if d.get("status") == "sold"]
-    stock_value = sum(float(d.get("purchase_price") or 0) for d in in_stock)
+    stock_value = sum(total_cost(d) for d in in_stock)
     revenue = sum(float(d.get("sale_price") or 0) for d in sold)
-    cost_of_sold = sum(float(d.get("purchase_price") or 0) for d in sold)
+    cost_of_sold = sum(total_cost(d) for d in sold)
+    total_extras = sum(extras_total(d) for d in docs)
     profit = revenue - cost_of_sold
     roi = (profit / cost_of_sold * 100) if cost_of_sold > 0 else 0.0
     avg_profit = (profit / len(sold)) if sold else 0.0
+    avg_sale = (revenue / len(sold)) if sold else 0.0
     return {
         "total_items": total_items,
         "in_stock_count": len(in_stock),
@@ -246,16 +267,18 @@ async def analytics_summary():
         "stock_value": round(stock_value, 2),
         "revenue": round(revenue, 2),
         "cost_of_sold": round(cost_of_sold, 2),
+        "total_extras": round(total_extras, 2),
         "profit": round(profit, 2),
         "roi": round(roi, 2),
         "avg_profit_per_sale": round(avg_profit, 2),
+        "avg_sale_price": round(avg_sale, 2),
     }
 
 
 @api_router.get("/analytics/timeseries")
 async def analytics_timeseries():
     docs = await db.minifigures.find({"status": "sold"}, {"_id": 0}).to_list(5000)
-    by_month: dict = defaultdict(lambda: {"revenue": 0.0, "profit": 0.0, "count": 0})
+    by_month: dict = defaultdict(lambda: {"revenue": 0.0, "profit": 0.0, "cost": 0.0, "count": 0})
     for d in docs:
         sale_date = d.get("sale_date")
         if not sale_date:
@@ -265,12 +288,19 @@ async def analytics_timeseries():
         except Exception:
             continue
         revenue = float(d.get("sale_price") or 0)
-        cost = float(d.get("purchase_price") or 0)
+        cost = total_cost(d)
         by_month[month]["revenue"] += revenue
+        by_month[month]["cost"] += cost
         by_month[month]["profit"] += (revenue - cost)
         by_month[month]["count"] += 1
     result = [
-        {"month": m, "revenue": round(v["revenue"], 2), "profit": round(v["profit"], 2), "count": v["count"]}
+        {
+            "month": m,
+            "revenue": round(v["revenue"], 2),
+            "cost": round(v["cost"], 2),
+            "profit": round(v["profit"], 2),
+            "count": v["count"],
+        }
         for m, v in sorted(by_month.items())
     ]
     return result
@@ -281,9 +311,9 @@ async def analytics_by_theme():
     docs = await db.minifigures.find({"status": "sold"}, {"_id": 0}).to_list(5000)
     by_theme: dict = defaultdict(lambda: {"revenue": 0.0, "profit": 0.0, "count": 0})
     for d in docs:
-        theme = d.get("theme") or "Unspecified"
+        theme = d.get("theme") or "Sonstige"
         revenue = float(d.get("sale_price") or 0)
-        cost = float(d.get("purchase_price") or 0)
+        cost = total_cost(d)
         by_theme[theme]["revenue"] += revenue
         by_theme[theme]["profit"] += (revenue - cost)
         by_theme[theme]["count"] += 1
@@ -298,9 +328,9 @@ async def analytics_by_platform():
     docs = await db.minifigures.find({"status": "sold"}, {"_id": 0}).to_list(5000)
     by_platform: dict = defaultdict(lambda: {"revenue": 0.0, "profit": 0.0, "count": 0})
     for d in docs:
-        platform = d.get("sale_platform") or "Unspecified"
+        platform = d.get("sale_platform") or "Sonstige"
         revenue = float(d.get("sale_price") or 0)
-        cost = float(d.get("purchase_price") or 0)
+        cost = total_cost(d)
         by_platform[platform]["revenue"] += revenue
         by_platform[platform]["profit"] += (revenue - cost)
         by_platform[platform]["count"] += 1
@@ -316,7 +346,7 @@ async def analytics_best_sellers(limit: int = 10):
     enriched = []
     for d in docs:
         revenue = float(d.get("sale_price") or 0)
-        cost = float(d.get("purchase_price") or 0)
+        cost = total_cost(d)
         enriched.append({
             "id": d.get("id"),
             "name": d.get("name"),
@@ -337,7 +367,7 @@ async def list_themes():
 
 @api_router.get("/")
 async def root():
-    return {"message": "Lego Minifigure Tracker API", "version": "1.0"}
+    return {"message": "Lego Minifigure Tracker API", "version": "1.1"}
 
 
 app.include_router(api_router)
