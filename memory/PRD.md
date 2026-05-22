@@ -12,39 +12,70 @@
 - **Design**: Swiss/Industrial High-Contrast — Cabinet Grotesk + Satoshi + JetBrains Mono. Lego primary accents (red/blue/yellow/green) as semantic markers.
 
 ## User Personas
-- Solo reseller managing a personal Lego minifigure flipping business across eBay/BrickLink/Vinted/local.
+- Solo reseller managing a personal Lego minifigure flipping business across eBay/Kleinanzeigen/BrickLink/etc.
 
-## Core Requirements (static)
-- Track every minifigure: identification (SKU, name, theme, set, condition), purchase details, sale details, **extras (Zusatzkosten)**, photos, notes, status (Im Bestand / Verkauft).
-- Auto-compute profit = sale_price − purchase_price − sum(extras).
-- Dashboard with KPIs and time-series chart.
-- Detailed analytics: revenue/profit over time, profit by theme, revenue by platform, best sellers.
+## Core Requirements
+- Track every minifigure: serial_number, name, theme, condition, purchase, sale, extras, photos, notes, status (in_stock / sold / gallery).
+- Track collections/lots as separate purchases with own purchase_price.
+- Track general (global) expenses.
+- **Cashflow Profit Logic** (P0, verified 2026-05-22):
+  `Gewinn = Σ Verkäufe − Σ Collection-Käufe − Σ Einzelfigur-Käufe (ohne Collection) − Σ Extras − Σ globale Ausgaben`
+  Scenario verified: 100€ Collection + 10€ Ausgaben + 120€ Verkauf → **+10€ Gewinn** ✓
+- Dashboard with KPIs and time-series chart (Cashflow per period).
+- Detailed analytics: revenue/profit over time, by platform, best sellers.
 - Searchable, filterable inventory grid.
 - Sales ledger.
 - Image upload (multi) per minifigure.
+- PDF/PNG report exports.
+- Date-range filter (1d/7d/30d/All/Custom) on dashboard & analytics.
 - Mobile / iPad / Desktop responsive.
 
-## What's been implemented (2026-05-22)
-- ✅ Backend CRUD: `/api/minifigures` (create/list/get/update/delete) with filters (status/theme/search).
-- ✅ Image upload via Emergent Object Storage: `/api/upload` + `/api/files/{path}` serving.
-- ✅ Extra-expenses model (`extras: [{label, amount}]`) integrated in profit + analytics.
-- ✅ Analytics endpoints: `/summary`, `/timeseries`, `/by-theme`, `/by-platform`, `/best-sellers`, `/themes`.
-- ✅ Dashboard, Inventory, MinifigureForm, MinifigureDetail, Sales, Analytics pages.
+## What's been implemented
+### 2026-05-22 — Cashflow Refactor (latest)
+- ✅ `/api/analytics/summary` rewritten to true Cashflow logic with fields: `revenue`, `collection_costs`, `standalone_costs`, `extras_costs`, `global_expenses`, `total_outflow`, `cashflow_profit`, `stock_value`, `roi`.
+- ✅ `/api/analytics/timeseries` aggregates revenue (sale_date) + all cost components (purchase_date, expense date) per period. Profit per period = revenue − cost.
+- ✅ `eff_date()` helper: falls back to `created_at` when `purchase_date` / `sale_date` is empty, so legacy data still appears in charts.
+- ✅ Dashboard KPI "Gewinn (Cashflow)" replaces brutto/netto.
+- ✅ Analytics page KPIs updated to Cashflow-Gewinn + total_outflow.
+- ✅ Reports page updated to show Cashflow-Gewinn instead of Brutto/Netto split.
+- ✅ Chart bars made thinner (maxBarSize 48/56 → 18/20, barCategoryGap 35%).
+- ✅ Backend tests rewritten — 26/26 pytest pass including user scenario.
+
+### Earlier (2026-05-21 ←)
+- ✅ Backend CRUD: `/api/minifigures`, `/api/collections`, `/api/expenses`.
+- ✅ Image upload via Emergent Object Storage.
+- ✅ Extra-expenses model (`extras: [{label, amount}]`).
+- ✅ Dashboard, Inventory, MinifigureForm, MinifigureDetail, Sales, Analytics, Collections, Expenses, Reports, Drafts, Gallery pages.
 - ✅ German UI translation (i18n.js).
-- ✅ Responsive layout — mobile top bar + slide-in drawer (lg breakpoint); 2-col KPI on iPhone, 5-col on desktop; grid cards adapt 1/2/3/4 columns.
-- ✅ Polished Swiss/Industrial design — red accent stripes on header & KPIs, JetBrains Mono for data, sharp corners, hover transitions.
-- ✅ Testing: 24/24 pytest pass, all UI flows verified.
+- ✅ Responsive layout — mobile top bar + slide-in drawer; 2-col KPI on iPhone, 5/6-col on desktop.
+- ✅ Swiss/Industrial design with red accent stripes.
+- ✅ Date-range filtering (1d/7d/30d/All/Custom).
+- ✅ PDF & PNG export of Reports.
+- ✅ ConfirmDialog for delete actions.
+- ✅ Draft / Gallery status tracking.
 
 ## Prioritized Backlog
-- **P1**: CSV import/export of inventory & sales.
-- **P1**: Dashboard date-range filter (last 7/30/90 days, custom).
-- **P2**: Expense categories with totals (e.g. shipping vs. supplies pie chart).
-- **P2**: PDF export of sales ledger.
-- **P2**: Bulk-edit (mark multiple as sold).
-- **P3**: BrickLink price suggestion via API.
-- **P3**: Multi-user / cloud sync if needed later.
+### P1
+- Vergleichs-Modus (this month vs last month) KPI-Delta.
+- CSV import/export of inventory & sales.
+- Multiple photos per figure + lightbox in detail view.
+### P2
+- Dark/Light mode toggle.
+- Automated monthly reports via email (Resend).
+- Bulk-edit (mark multiple as sold).
+- Cashflow line chart (separate from bar chart).
+### P3
+- BrickLink market price suggestion.
+- Free-form tags/categories per figure.
+- Reminders for unsold figures > 90 days.
+- Multi-user / cloud sync.
 
-## Next Tasks List
-1. CSV export of Sales table.
-2. Date-range picker on Dashboard.
-3. Photo lightbox in detail view.
+## Open Minor Backend Items (from iteration_4)
+- Legacy field `cost_of_sold` kept for back-compat; can deprecate.
+- `standalone_costs`/`extras_costs` return int 0 instead of float 0.0 when no data (cosmetic).
+
+## Health Check
+- ✅ Cashflow math verified (backend tests 26/26 pass).
+- ✅ Frontend KPIs & charts display Cashflow correctly.
+- ✅ Chart bars thinner.
+- 🟢 No mocked APIs. Single-user, no auth.
