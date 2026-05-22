@@ -252,15 +252,15 @@ async def list_minifigures(
         else:
             q["$or"] = s_or
     docs = await db.minifigures.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
-    col_map = await build_collection_cost_map()
+    # Schlichte Logik: total_cost = purchase_price + extras (KEINE Collection-Aufteilung).
+    # Für Collection-Figuren ist purchase_price = 0 → Cost bleibt nur Extras.
+    # profit (per-Figur, nur Standalone sinnvoll) = sale_price − purchase_price − extras.
+    # Für Collection-Figuren zeigen wir profit = null (Gewinn entsteht auf Sammlungsebene).
     results = []
     for d in docs:
         f = serialize_fig(d)
-        # Allokierter Einkauf (für Collection-Figuren = Collection-Preis / Anzahl Figuren + Extras;
-        # für Standalone = purchase_price + Extras)
-        f["total_cost"] = cost_with_collection(f, col_map)
-        if f.get("status") == "sold" and f.get("sale_price") is not None:
-            f["profit"] = round(float(f["sale_price"]) - f["total_cost"], 2)
+        if f.get("collection_id"):
+            f["profit"] = None  # Gewinn nur auf Sammlungsebene relevant
         results.append(f)
     if min_price is not None:
         results = [d for d in results if (d.get("sale_price") or d.get("purchase_price") or 0) >= min_price]
@@ -274,11 +274,9 @@ async def get_minifigure(fig_id: str):
     doc = await db.minifigures.find_one({"id": fig_id}, {"_id": 0})
     if not doc:
         raise HTTPException(404, "Minifigure not found")
-    col_map = await build_collection_cost_map()
     f = serialize_fig(doc)
-    f["total_cost"] = cost_with_collection(f, col_map)
-    if f.get("status") == "sold" and f.get("sale_price") is not None:
-        f["profit"] = round(float(f["sale_price"]) - f["total_cost"], 2)
+    if f.get("collection_id"):
+        f["profit"] = None
     return f
 
 
@@ -515,7 +513,6 @@ async def analytics_summary(start_date: Optional[str] = None, end_date: Optional
     """
     all_docs = await db.minifigures.find({}, {"_id": 0}).to_list(5000)
     all_docs = [serialize_fig(d) for d in all_docs if not d.get("is_draft")]
-    col_map = await build_collection_cost_map()
     in_stock = [d for d in all_docs if d.get("status") == "in_stock"]
     gallery = [d for d in all_docs if d.get("status") == "gallery"]
     sold_all = [d for d in all_docs if d.get("status") == "sold"]
@@ -559,11 +556,26 @@ async def analytics_summary(start_date: Optional[str] = None, end_date: Optional
     total_outflow = collection_costs + standalone_costs + extras_costs + global_expenses
     cashflow_profit = revenue - total_outflow
 
-    # Bestandswert (Asset, kein Cashflow) — Kaufpreis der noch im Bestand befindlichen Figuren
-    stock_value = sum(cost_with_collection(d, col_map) for d in in_stock)
+    # Bestandswert = geschätzter Marktwert der Figuren im Bestand
+    # Priorität: estimated_value > sale_price (Wunschpreis) > purchase_price (Standalone)
+    def stock_unit_value(d: dict) -> float:
+        ev = float(d.get("estimated_value") or 0)
+        if ev > 0:
+            return ev
+        sp = d.get("sale_price")
+        if sp is not None and float(sp) > 0:
+            return float(sp)
+        if not d.get("collection_id"):
+            return float(d.get("purchase_price") or 0)
+        return 0.0
+
+    stock_value = sum(stock_unit_value(d) for d in in_stock)
 
     roi = (cashflow_profit / total_outflow * 100) if total_outflow > 0 else 0.0
     avg_sale = (revenue / len(sold)) if sold else 0.0
+
+    # Pro-Figur Kosten für sold (nur Standalone macht Sinn; Collection-Figuren ohne Anteil)
+    cost_of_sold_standalone = sum(float(d.get("purchase_price") or 0) + extras_total(d) for d in sold if not d.get("collection_id"))
 
     return {
         "total_items": len(all_docs),
@@ -581,8 +593,8 @@ async def analytics_summary(start_date: Optional[str] = None, end_date: Optional
         "profit": round(cashflow_profit, 2),
         "net_profit": round(cashflow_profit, 2),
         "cashflow_profit": round(cashflow_profit, 2),
-        # Legacy-Feld (Brutto-Marge auf verkaufte Figuren) — nicht mehr im UI nutzen
-        "cost_of_sold": round(sum(cost_with_collection(d, col_map) for d in sold), 2),
+        # Legacy-Feld (nur Standalone-Cost der verkauften Figuren) — nicht mehr im UI nutzen
+        "cost_of_sold": round(cost_of_sold_standalone, 2),
         "roi": round(roi, 2),
         "avg_profit_per_sale": round((cashflow_profit / len(sold)) if sold else 0.0, 2),
         "avg_sale_price": round(avg_sale, 2),
@@ -590,13 +602,14 @@ async def analytics_summary(start_date: Optional[str] = None, end_date: Optional
 
 
 async def _sold_with_allocated_cost(start_date, end_date):
+    """Sold figures with own_cost (purchase_price + extras, KEINE Collection-Aufteilung)."""
     docs = await db.minifigures.find({"status": "sold"}, {"_id": 0}).to_list(5000)
     docs = [serialize_fig(d) for d in docs if not d.get("is_draft")]
-    col_map = await build_collection_cost_map()
     if start_date or end_date:
         docs = [d for d in docs if date_in_range(d.get("sale_date"), start_date, end_date)]
     for d in docs:
-        d["allocated_cost"] = cost_with_collection(d, col_map)
+        # Eigenkosten der Figur (ohne Collection-Anteil)
+        d["allocated_cost"] = (float(d.get("purchase_price") or 0) if not d.get("collection_id") else 0.0) + extras_total(d)
     return docs
 
 
@@ -721,9 +734,10 @@ async def analytics_best_sellers(limit: int = 10, start_date: Optional[str] = No
             "serial_number": d.get("serial_number") or d.get("sku"),
             "theme": d.get("theme"),
             "revenue": round(revenue, 2),
-            "profit": round(revenue - cost, 2),
+            "profit": round(revenue - cost, 2) if not d.get("collection_id") else None,
+            "from_collection": bool(d.get("collection_id")),
         })
-    enriched.sort(key=lambda x: -x["profit"])
+    enriched.sort(key=lambda x: -x["revenue"])
     return enriched[:limit]
 
 

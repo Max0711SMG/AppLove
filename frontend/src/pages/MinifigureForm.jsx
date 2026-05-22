@@ -15,6 +15,7 @@ const empty = {
   purchase_price: "",
   purchase_date: "",
   purchase_platform: "",
+  estimated_value: "",
   sale_price: "",
   sale_date: "",
   sale_platform: "",
@@ -48,6 +49,7 @@ export default function MinifigureForm() {
           ...empty, ...d,
           purchase_price: d.purchase_price ?? "",
           sale_price: d.sale_price ?? "",
+          estimated_value: d.estimated_value ?? "",
           purchase_date: d.purchase_date ?? "",
           sale_date: d.sale_date ?? "",
           notes: d.notes ?? "",
@@ -122,6 +124,7 @@ export default function MinifigureForm() {
     ...form,
     purchase_price: parseFloat(form.purchase_price) || 0,
     sale_price: form.sale_price === "" ? null : parseFloat(form.sale_price),
+    estimated_value: parseFloat(form.estimated_value) || 0,
     collection_id: form.collection_id || null,
     is_draft: isDraft,
     extras: form.extras
@@ -251,10 +254,18 @@ export default function MinifigureForm() {
             <div className="w-1 self-stretch bg-[#0055BF]"></div>
             <div>
               <div className="font-mono-data text-[10px] uppercase tracking-[0.2em] text-[#0055BF] mb-1">Sammlung gewählt</div>
-              <p className="text-xs text-zinc-700 leading-relaxed">Der Einkaufspreis wird auf Sammlungs-Ebene erfasst. Diese Figur erbt automatisch die Kostenbasis aus der Sammlung.</p>
+              <p className="text-xs text-zinc-700 leading-relaxed">Der Einkaufspreis wird auf Sammlungs-Ebene erfasst (nicht hier). Gib unten optional einen <strong>geschätzten Marktwert</strong> an, damit diese Figur korrekt im Bestandswert auftaucht.</p>
             </div>
           </div>
         )}
+
+        <Section title="Bestandswert-Schätzung" code="02b" hint="Geschätzter Marktwert dieser Figur. Wird im Bestandswert (Lagerwert) angezeigt, solange die Figur im Bestand ist.">
+          <Grid>
+            <Field label="Geschätzter Wert (€)">
+              <input type="number" step="0.01" min="0" value={form.estimated_value} onChange={(e) => update("estimated_value", e.target.value)} className={inputCls} data-testid="form-estimated-value" placeholder="z. B. 40.00" />
+            </Field>
+          </Grid>
+        </Section>
 
         <Section title={t.form.sec.extras} code="03" hint={t.form.extrasHint}>
           <div className="space-y-2" data-testid="form-extras">

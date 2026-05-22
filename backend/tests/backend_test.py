@@ -278,17 +278,16 @@ class TestCashflowScenario:
         # roi = 10 / 110 * 100 = 9.09
         assert round(d["roi"], 2) == 9.09
 
-    def test_c_stock_value_uses_collection_allocation(self, session):
-        """Both figures share 100€ collection → each in_stock has allocated cost 50€.
-        Only 1 in_stock fig in our isolated scenario, so stock_value should include 50€ for it
-        (within the global summary; we just sanity-check it is >= 50 and the per-collection map
-        reflects allocation)."""
+    def test_c_stock_value_uses_fallback(self, session):
+        """New logic: stock_value uses fallback (estimated_value > sale_price > purchase_price
+        for standalone). Our in_stock fig is in a collection, has no estimated_value, no
+        sale_price, and purchase_price 0 → contributes exactly 0 to stock_value.
+        Sanity: summary must respond and stock_value must be a number >= 0."""
         r = session.get(f"{API}/analytics/summary", timeout=20)
         assert r.status_code == 200
         d = r.json()
-        # Our 1 in_stock fig contributes 100/2 = 50 to stock_value
-        # (full summary may include other in_stock items but ours must add at least 50)
-        assert d["stock_value"] >= 50.0
+        assert isinstance(d["stock_value"], (int, float))
+        assert d["stock_value"] >= 0.0
 
 
 class TestCashflowEdgeCases:
@@ -411,11 +410,13 @@ class TestAnalyticsRegression:
         assert r.status_code == 200
         data = r.json()
         assert isinstance(data, list)
-        # Should include our TEST_CF_SOLD figure
+        # Should include our TEST_CF_SOLD figure (collection sold fig)
         match = next((x for x in data if x.get("serial_number") == "TEST_CF_SOLD"), None)
         assert match is not None
-        # profit = 120 - allocated_cost (100/2 = 50) = 70 in the per-sale view (NOT cashflow)
-        assert match["profit"] == 70.0
+        # New logic: collection-figure profit is null (gewinn entsteht auf Sammlungsebene)
+        assert match["profit"] is None
+        assert match["from_collection"] is True
+        assert match["revenue"] == 120.0
 
 
 # ============================================================

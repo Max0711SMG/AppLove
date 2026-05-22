@@ -3,7 +3,7 @@ import { Link } from "react-router-dom";
 import PageHeader from "@/components/PageHeader";
 import { listMinifigures, getSummary } from "@/lib/api";
 import { fmt } from "@/components/StatCard";
-import { ArrowUp, ArrowDown, Tag } from "lucide-react";
+import { ArrowUp, Tag } from "lucide-react";
 import { t } from "@/lib/i18n";
 
 export default function Sales() {
@@ -17,11 +17,11 @@ export default function Sales() {
     ]).then(([sold, s]) => { setItems(sold); setSummary(s); }).catch(() => {});
   }, []);
 
-  // Σ aller Zeilen-Werte — math identisch mit Tabelle
-  const totalRevenue = items.reduce((s, i) => s + Number(i.sale_price || 0), 0);
-  const totalCost = items.reduce((s, i) => s + Number(i.total_cost || 0), 0);
-  const grossProfit = items.reduce((s, i) => s + Number(i.profit || 0), 0);
+  // KPIs aus Summary (mathematisch konsistent mit allen anderen Seiten)
+  const totalRevenue = summary?.revenue ?? 0;
+  const cashflowProfit = summary?.cashflow_profit ?? 0;
   const stockValue = summary?.stock_value ?? 0;
+  const totalOutflow = summary?.total_outflow ?? 0;
 
   return (
     <div data-testid="sales-page">
@@ -31,14 +31,14 @@ export default function Sales() {
         <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
           <SalesStat testid="sales-kpi-count" label="Anzahl Verkäufe" value={items.length} accent="#09090B" />
           <SalesStat testid="sales-kpi-revenue" label="Umsatz" value={fmt(totalRevenue)} accent="#0055BF" />
-          <SalesStat testid="sales-kpi-cost" label="Einkauf (verkauft)" value={fmt(totalCost)} accent="#71717A" />
-          <SalesStat testid="sales-kpi-gross" label="Brutto-Gewinn" value={fmt(grossProfit)}
-            accent={grossProfit >= 0 ? "#00963E" : "#E3000B"} color={grossProfit >= 0 ? "#00963E" : "#E3000B"} />
+          <SalesStat testid="sales-kpi-outflow" label="Ausgaben (alle)" value={fmt(totalOutflow)} accent="#71717A" />
+          <SalesStat testid="sales-kpi-gross" label="Gewinn (Cashflow)" value={fmt(cashflowProfit)}
+            accent={cashflowProfit >= 0 ? "#00963E" : "#E3000B"} color={cashflowProfit >= 0 ? "#00963E" : "#E3000B"} />
           <SalesStat testid="sales-kpi-stock-value" label="Bestandswert" value={fmt(stockValue)} accent="#E3000B" />
         </div>
 
         <div className="text-[11px] font-mono-data text-zinc-500 uppercase tracking-wider px-1">
-          Brutto-Gewinn = Umsatz − Einkauf (anteilig Collection). Globale Ausgaben & Bestand siehe Übersicht (Cashflow-Gewinn).
+          Cashflow-Gewinn = Σ Verkäufe − Σ Sammlungen − Σ Einzelfigur-Käufe − Σ Extras − Σ globale Ausgaben.
         </div>
 
         <div className="border border-zinc-200 bg-white" data-testid="sales-table">
@@ -58,9 +58,8 @@ export default function Sales() {
                     <th className="text-left py-3 px-4">{t.sales.th.theme}</th>
                     <th className="text-left py-3 px-4">{t.sales.th.date}</th>
                     <th className="text-left py-3 px-4">{t.sales.th.platform}</th>
-                    <th className="text-right py-3 px-4">{t.sales.th.cost}</th>
-                    <th className="text-right py-3 px-4">{t.sales.th.price}</th>
-                    <th className="text-right py-3 px-5">{t.sales.th.profit}</th>
+                    <th className="text-right py-3 px-4">Herkunft</th>
+                    <th className="text-right py-3 px-5">{t.sales.th.price}</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -73,12 +72,13 @@ export default function Sales() {
                       <td className="py-3 px-4 text-sm text-zinc-600">{r.theme || "—"}</td>
                       <td className="py-3 px-4 font-mono-data text-xs text-zinc-600">{r.sale_date || "—"}</td>
                       <td className="py-3 px-4 text-sm text-zinc-600">{r.sale_platform || "—"}</td>
-                      <td className="py-3 px-4 text-right font-mono-data text-sm text-zinc-600">{fmt(r.total_cost)}</td>
-                      <td className="py-3 px-4 text-right font-mono-data text-sm font-bold">{fmt(r.sale_price)}</td>
+                      <td className="py-3 px-4 text-right font-mono-data text-[11px] text-zinc-500">
+                        {r.collection_id ? "Sammlung" : "Einzelkauf"}
+                      </td>
                       <td className="py-3 px-5 text-right">
-                        <span className={`font-mono-data text-sm font-bold inline-flex items-center gap-1 ${r.profit >= 0 ? "text-[#00963E]" : "text-[#E3000B]"}`}>
-                          {r.profit >= 0 ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />}
-                          {fmt(Math.abs(r.profit))}
+                        <span className="font-mono-data text-sm font-bold inline-flex items-center gap-1 text-[#00963E]">
+                          <ArrowUp className="w-3 h-3" />
+                          {fmt(r.sale_price)}
                         </span>
                       </td>
                     </tr>

@@ -76,7 +76,7 @@ export default function Dashboard() {
           <StatCard testid="kpi-roi" label="Rendite (ROI)" raw={`${(summary?.roi ?? 0).toFixed(1)}%`}
             sublabel="Gewinn / Ausgaben" accent="#FFD500" />
           <StatCard testid="kpi-stock-value" label="Lagerwert" value={summary?.stock_value ?? 0}
-            sublabel={`${summary?.in_stock_count ?? 0} im Bestand`} accent="#E3000B" />
+            sublabel={`${summary?.in_stock_count ?? 0} im Bestand (geschätzt)`} accent="#E3000B" />
           <StatCard testid="kpi-gallery" label="Galerie" raw={`${summary?.gallery_count ?? 0}`}
             sublabel="Sammlerstücke" currency={false} accent="#09090B" />
         </div>
@@ -139,8 +139,8 @@ export default function Dashboard() {
                       </div>
                     </div>
                   </div>
-                  <div className={`font-mono-data text-sm font-bold shrink-0 ${b.profit >= 0 ? "text-[#00963E]" : "text-[#E3000B]"}`}>
-                    {b.profit >= 0 ? "+" : ""}{fmt(b.profit)}
+                  <div className="font-mono-data text-sm font-bold shrink-0 text-[#0055BF]">
+                    {fmt(b.revenue)}
                   </div>
                 </Link>
               ))}
@@ -177,13 +177,15 @@ export default function Dashboard() {
                     <StatusBadge status={r.status} />
                   </div>
                   <div className="text-right shrink-0">
-                    {r.profit !== null && r.profit !== undefined ? (
-                      <span className={`font-mono-data text-sm font-bold inline-flex items-center gap-1 ${r.profit >= 0 ? "text-[#00963E]" : "text-[#E3000B]"}`}>
-                        {r.profit >= 0 ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />}
-                        {fmt(Math.abs(r.profit))}
+                    {r.status === "sold" && r.sale_price != null ? (
+                      <span className="font-mono-data text-sm font-bold inline-flex items-center gap-1 text-[#00963E]">
+                        <ArrowUp className="w-3 h-3" />
+                        {fmt(r.sale_price)}
                       </span>
+                    ) : r.status === "in_stock" && ((r.estimated_value > 0) || (r.sale_price > 0)) ? (
+                      <span className="font-mono-data text-sm text-zinc-700">≈ {fmt(r.estimated_value || r.sale_price)}</span>
                     ) : (
-                      <span className="font-mono-data text-sm text-zinc-500">{fmt(r.total_cost)}</span>
+                      <span className="font-mono-data text-xs text-zinc-400">—</span>
                     )}
                   </div>
                 </Link>

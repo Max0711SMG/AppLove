@@ -1,18 +1,24 @@
-"""Iteration 5 — Math consistency across all pages.
+"""Iteration 6 — New cashflow logic (NO per-figure collection allocation).
 
-Tests:
-- /api/minifigures returns allocated total_cost = collection_price/N + extras (for collection figs)
-                       and purchase_price + extras (for standalone)
-- /api/minifigures/{id} returns the same allocated total_cost & profit
-- Σ total_cost over sold == analytics.cost_of_sold
-- Σ total_cost over in_stock == analytics.stock_value
-- Σ sale_price over sold == analytics.revenue
-- revenue - (collection + standalone + extras + global expenses) == cashflow_profit
-- Exact user scenario: collection 100€ (2 figs), 1 sold 115€, 1 in_stock, 1 expense 10€
-    → revenue=115, total_outflow=110, cashflow_profit=5, stock_value=50, per-sold profit=65
-- Standalone figure (no collection_id) uses own purchase_price+extras as total_cost
+Per-figure:
+  - total_cost = purchase_price + extras (purchase_price=0 for collection figs)
+  - profit:
+      * collection figure → null
+      * standalone sold   → sale_price - total_cost
+      * not sold          → null
 
-Uses isolated 2028 date window — no collision with prod or 2029 fixtures.
+Analytics:
+  - stock_value = Σ stock_unit_value(fig in_stock), where stock_unit_value falls back:
+        estimated_value > sale_price (if >0) > purchase_price (standalone only) > 0
+  - cashflow_profit = revenue - (Σ collection.purchase_price
+                                 + Σ standalone-fig purchase_price
+                                 + Σ extras
+                                 + Σ global expenses)
+  - best-sellers sorts by revenue, includes from_collection flag, profit null
+    for collection figures.
+
+Uses isolated 2030 window to avoid colliding with backend_test.py (2029)
+or prior fixtures (2028).
 """
 import os
 import pytest
@@ -26,8 +32,8 @@ CREATED_FIGS: List[str] = []
 CREATED_COLS: List[str] = []
 CREATED_EXP: List[str] = []
 
-WIN_START = "2028-06-01"
-WIN_END = "2028-06-30"
+WIN_START = "2030-06-01"
+WIN_END = "2030-06-30"
 
 
 @pytest.fixture(scope="module")
@@ -57,225 +63,286 @@ def cleanup(session):
             pass
 
 
-# ---- Shared scenario state ----
-_state: dict = {}
-
-
-def _seed(session):
-    """Create scenario once for the module."""
-    if _state:
-        return _state
-    # Collection 100€ in window
+def _create_col(session, name, price, date=WIN_START):
     r = session.post(f"{API}/collections", json={
-        "name": "TEST_M5_COL",
-        "purchase_price": 100.0,
-        "purchase_date": "2028-06-01",
+        "name": name, "purchase_price": price, "purchase_date": date,
     }, timeout=20)
     assert r.status_code == 200, r.text
-    col_id = r.json()["id"]
-    CREATED_COLS.append(col_id)
-
-    # Sold figure 115€ (collection member)
-    r = session.post(f"{API}/minifigures", json={
-        "serial_number": "TEST_M5_SOLD",
-        "name": "TEST Clonetrooper",
-        "theme": "Star Wars",
-        "purchase_price": 0.0,
-        "sale_price": 115.0,
-        "sale_date": "2028-06-15",
-        "status": "sold",
-        "collection_id": col_id,
-    }, timeout=20)
-    assert r.status_code == 200, r.text
-    sold_id = r.json()["id"]
-    CREATED_FIGS.append(sold_id)
-
-    # In-stock figure (collection member) with estimated_value 40€
-    r = session.post(f"{API}/minifigures", json={
-        "serial_number": "TEST_M5_STOCK",
-        "name": "TEST Clone Commander",
-        "theme": "Star Wars",
-        "purchase_price": 0.0,
-        "estimated_value": 40.0,
-        "status": "in_stock",
-        "collection_id": col_id,
-    }, timeout=20)
-    assert r.status_code == 200, r.text
-    stock_id = r.json()["id"]
-    CREATED_FIGS.append(stock_id)
-
-    # Expense 10€
-    r = session.post(f"{API}/expenses", json={
-        "label": "TEST_M5_EXP", "amount": 10.0, "date": "2028-06-10",
-    }, timeout=20)
-    assert r.status_code == 200, r.text
-    exp_id = r.json()["id"]
-    CREATED_EXP.append(exp_id)
-
-    _state.update({"col_id": col_id, "sold_id": sold_id, "stock_id": stock_id, "exp_id": exp_id})
-    return _state
+    cid = r.json()["id"]
+    CREATED_COLS.append(cid)
+    return cid
 
 
-# =====================================================================
-# 1. Allocated cost on /api/minifigures list endpoint
-# =====================================================================
-def test_list_returns_allocated_total_cost_for_collection_figs(session):
-    s = _seed(session)
-    figs = session.get(f"{API}/minifigures", params={"collection_id": s["col_id"]}, timeout=20).json()
-    assert len(figs) == 2
-
-    sold = next(f for f in figs if f["id"] == s["sold_id"])
-    stock = next(f for f in figs if f["id"] == s["stock_id"])
-
-    # Both figs share 100€ collection → 100/2 = 50 each (no extras)
-    assert sold["total_cost"] == 50.0, f"sold total_cost expected 50, got {sold['total_cost']}"
-    assert stock["total_cost"] == 50.0, f"stock total_cost expected 50, got {stock['total_cost']}"
-    # profit on sold = 115 - 50 = 65
-    assert sold["profit"] == 65.0, f"per-figure sold profit expected 65, got {sold['profit']}"
-    # in_stock has no profit
-    assert stock["profit"] is None
-
-
-# =====================================================================
-# 2. Allocated cost on /api/minifigures/{id} detail endpoint
-# =====================================================================
-def test_detail_returns_same_allocated_total_cost(session):
-    s = _seed(session)
-    sold = session.get(f"{API}/minifigures/{s['sold_id']}", timeout=20).json()
-    stock = session.get(f"{API}/minifigures/{s['stock_id']}", timeout=20).json()
-    assert sold["total_cost"] == 50.0
-    assert sold["profit"] == 65.0
-    assert stock["total_cost"] == 50.0
-    assert stock["profit"] is None
-
-
-# =====================================================================
-# 3. Standalone figure uses its own purchase_price + extras
-# =====================================================================
-def test_standalone_uses_own_purchase_price_plus_extras(session):
-    r = session.post(f"{API}/minifigures", json={
-        "serial_number": "TEST_M5_STANDALONE",
-        "name": "TEST Standalone",
-        "purchase_price": 12.0,
-        "purchase_date": "2028-07-20",
-        "status": "in_stock",
-        "extras": [{"label": "Versand", "amount": 3.5}, {"label": "Reinigung", "amount": 1.5}],
-    }, timeout=20)
+def _create_fig(session, **kwargs):
+    kwargs.setdefault("purchase_date", WIN_START)
+    r = session.post(f"{API}/minifigures", json=kwargs, timeout=20)
     assert r.status_code == 200, r.text
     fid = r.json()["id"]
     CREATED_FIGS.append(fid)
-    d = r.json()
-    # purchase_price + extras
-    assert d["extras_total"] == 5.0
-    # GET via list
-    figs = session.get(f"{API}/minifigures", timeout=20).json()
-    f = next(x for x in figs if x["id"] == fid)
-    assert f["total_cost"] == 17.0, f"standalone expected 17.0 (12+5), got {f['total_cost']}"
-    # GET via detail
-    detail = session.get(f"{API}/minifigures/{fid}", timeout=20).json()
-    assert detail["total_cost"] == 17.0
+    return r.json()
+
+
+def _create_exp(session, label, amount, date=WIN_START):
+    r = session.post(f"{API}/expenses", json={
+        "label": label, "amount": amount, "date": date,
+    }, timeout=20)
+    assert r.status_code == 200, r.text
+    eid = r.json()["id"]
+    CREATED_EXP.append(eid)
+    return eid
+
+
+def _summary_window(session, start=WIN_START, end=WIN_END):
+    return session.get(f"{API}/analytics/summary",
+                       params={"start_date": start, "end_date": end}, timeout=20).json()
 
 
 # =====================================================================
-# 4. Cross-page math consistency (range-restricted to isolate scenario)
+# Scenario A: Collection 100€, 1 fig in_stock (sale_price 20€ Wunschpreis,
+# estimated_value 0), 1 expense 10€
+#   → cashflow_profit = -110€
+#   → stock_value (window-independent) includes 20€ from this fig
 # =====================================================================
-def test_math_consistency_cashflow_scenario(session):
-    s = _seed(session)
-    figs = session.get(f"{API}/minifigures", timeout=20).json()
-    # Only our scenario figs in the 2028-06 window — filter using their ids
-    our = [f for f in figs if f["id"] in (s["sold_id"], s["stock_id"])]
-    assert len(our) == 2
+def test_scenario_A_collection_in_stock_with_sale_price_fallback(session):
+    cid = _create_col(session, "TEST_A_COL", 100.0)
+    fig = _create_fig(session,
+                      serial_number="TEST_A_STOCK",
+                      name="TEST Clone",
+                      purchase_price=0.0,
+                      sale_price=20.0,        # Wunschpreis
+                      estimated_value=0.0,
+                      status="in_stock",
+                      collection_id=cid)
+    _create_exp(session, "TEST_A_EXP", 10.0)
 
-    summary = session.get(f"{API}/analytics/summary",
-                          params={"start_date": WIN_START, "end_date": WIN_END}, timeout=20).json()
+    # Per-figure: total_cost = 0 (collection fig, purchase_price=0, no extras)
+    figs = session.get(f"{API}/minifigures", params={"collection_id": cid}, timeout=20).json()
+    f = next(x for x in figs if x["id"] == fig["id"])
+    assert f["total_cost"] == 0.0, f"expected 0 (collection fig), got {f['total_cost']}"
+    assert f["profit"] is None, "collection figure profit must be null"
 
-    # revenue == Σ sale_price over sold within window
-    sold_sum = sum(float(f.get("sale_price") or 0) for f in our if f["status"] == "sold")
-    assert sold_sum == 115.0
-    assert summary["revenue"] == 115.0
-
-    # stock_value within window == 50€ (just the one in_stock fig)
-    # We can't filter analytics.stock_value by date, so we just check that allocated cost
-    # of in_stock contributes 50 — summary.stock_value >= 50.
-    assert summary["stock_value"] >= 50.0
-
-    # cost_of_sold for window: only our sold fig allocated 50€
-    assert summary["cost_of_sold"] == 50.0
-
-    # Outflow components
+    summary = _summary_window(session)
+    assert summary["revenue"] == 0.0
     assert summary["collection_costs"] == 100.0
     assert summary["standalone_costs"] == 0
     assert summary["extras_costs"] == 0
     assert summary["global_expenses"] == 10.0
     assert summary["total_outflow"] == 110.0
+    assert summary["cashflow_profit"] == -110.0
+    # stock_value is unfiltered — but the contribution of THIS fig is sale_price (20€)
+    # because estimated_value=0 → fallback sale_price 20.
+    # We can't trivially isolate, so we check the inclusion lower-bound.
+    assert summary["stock_value"] >= 20.0
 
-    # cashflow_profit = revenue - total_outflow = 115 - 110 = 5
-    assert summary["cashflow_profit"] == 5.0
-    assert summary["profit"] == 5.0
-    assert summary["net_profit"] == 5.0
 
+# =====================================================================
+# Scenario B: Collection 100€, 1 fig sold from collection for 150€, expense 10€
+#   → cashflow_profit = 40€
+#   → stock_value contribution from this scenario = 0 (nothing in stock)
+# =====================================================================
+def test_scenario_B_collection_with_sold_fig(session):
+    cid = _create_col(session, "TEST_B_COL", 100.0)
+    fig = _create_fig(session,
+                      serial_number="TEST_B_SOLD",
+                      name="TEST Sold",
+                      purchase_price=0.0,
+                      sale_price=150.0,
+                      sale_date=WIN_START,
+                      status="sold",
+                      collection_id=cid)
+    _create_exp(session, "TEST_B_EXP", 10.0, date=WIN_START)
 
-def test_per_figure_profit_matches_per_sold_summary(session):
-    s = _seed(session)
-    # Per-figure profit (allocated): 115 - 50 = 65
-    sold = session.get(f"{API}/minifigures/{s['sold_id']}", timeout=20).json()
-    assert sold["profit"] == 65.0
+    # Per-figure profit for collection sold fig MUST be null
+    figs = session.get(f"{API}/minifigures", params={"collection_id": cid}, timeout=20).json()
+    f = next(x for x in figs if x["id"] == fig["id"])
+    assert f["profit"] is None, "collection-figure profit must be null"
+    # total_cost = 0 + extras(0) = 0
+    assert f["total_cost"] == 0.0
 
-    # best-sellers endpoint must report the same per-figure profit (65)
+    # In best-sellers, this fig appears with from_collection=true and profit=null
     best = session.get(f"{API}/analytics/best-sellers",
-                       params={"start_date": WIN_START, "end_date": WIN_END}, timeout=20).json()
-    match = next((b for b in best if b.get("serial_number") == "TEST_M5_SOLD"), None)
+                       params={"start_date": WIN_START, "end_date": WIN_END},
+                       timeout=20).json()
+    match = next((b for b in best if b.get("serial_number") == "TEST_B_SOLD"), None)
     assert match is not None
-    assert match["profit"] == 65.0
-    assert match["revenue"] == 115.0
+    assert match["from_collection"] is True
+    assert match["profit"] is None
+    assert match["revenue"] == 150.0
+
+    summary = _summary_window(session)
+    # Combine with scenario A in same window:
+    #   revenue = 150 (B only), collection_costs = 100 (A) + 100 (B) = 200,
+    #   global_expenses = 10 (A) + 10 (B) = 20.
+    assert summary["revenue"] == 150.0
+    assert summary["collection_costs"] == 200.0
+    assert summary["global_expenses"] == 20.0
+    assert summary["standalone_costs"] == 0
+    assert summary["extras_costs"] == 0
+    assert summary["total_outflow"] == 220.0
+    # cashflow_profit = 150 - 220 = -70 (combined A+B)
+    assert summary["cashflow_profit"] == -70.0
 
 
-def test_sum_total_cost_sold_equals_cost_of_sold(session):
-    """Σ total_cost over sold figs in window == analytics.cost_of_sold (window)."""
-    s = _seed(session)
-    # Within window: only our sold figure. Confirm both ends:
-    figs = session.get(f"{API}/minifigures", params={"status": "sold"}, timeout=20).json()
-    our_sold = [f for f in figs if f["id"] == s["sold_id"]]
-    assert len(our_sold) == 1
-    assert our_sold[0]["total_cost"] == 50.0
-    summary = session.get(f"{API}/analytics/summary",
-                          params={"start_date": WIN_START, "end_date": WIN_END}, timeout=20).json()
-    assert summary["cost_of_sold"] == 50.0  # matches sum of our_sold total_cost
+# =====================================================================
+# Scenario C: Standalone fig purchase 30€ + 5€ extras, sold 50€
+#   → cashflow_profit contribution = 50 - 30 - 5 = 15€
+#   → per-figure total_cost = 35€, profit = 15€
+# =====================================================================
+def test_scenario_C_standalone_sold(session):
+    fig = _create_fig(session,
+                      serial_number="TEST_C_STANDALONE",
+                      name="TEST Standalone",
+                      purchase_price=30.0,
+                      purchase_date=WIN_START,
+                      sale_price=50.0,
+                      sale_date=WIN_START,
+                      status="sold",
+                      extras=[{"label": "Versand", "amount": 3.0},
+                              {"label": "Reinigung", "amount": 2.0}])
+    assert fig["extras_total"] == 5.0
+    assert fig["total_cost"] == 35.0
+    assert fig["profit"] == 15.0
+
+    detail = session.get(f"{API}/minifigures/{fig['id']}", timeout=20).json()
+    assert detail["total_cost"] == 35.0
+    assert detail["profit"] == 15.0
+
+    # In best-sellers: from_collection=false, profit=15
+    best = session.get(f"{API}/analytics/best-sellers",
+                       params={"start_date": WIN_START, "end_date": WIN_END},
+                       timeout=20).json()
+    m = next((b for b in best if b.get("serial_number") == "TEST_C_STANDALONE"), None)
+    assert m is not None
+    assert m["from_collection"] is False
+    assert m["profit"] == 15.0
+    assert m["revenue"] == 50.0
 
 
-def test_sum_total_cost_in_stock_contributes_to_stock_value(session):
-    """The single in_stock fig with allocated 50€ must contribute exactly 50 to stock_value."""
-    s = _seed(session)
-    stock = session.get(f"{API}/minifigures/{s['stock_id']}", timeout=20).json()
-    assert stock["total_cost"] == 50.0
-    # Global summary stock_value must include this 50. Without a date filter on stock_value,
-    # we sanity check inclusion by comparing two snapshots: before vs after we know our fig exists.
+# =====================================================================
+# Scenario D: 2 figs in_stock both with estimated_value 60€ each
+#   → contribution to stock_value = 120€
+# =====================================================================
+def test_scenario_D_estimated_value_fallback(session):
+    # Use a NEW unique window so we can isolate via best-sellers/serial filtering.
+    cid = _create_col(session, "TEST_D_COL", 100.0)
+    f1 = _create_fig(session,
+                     serial_number="TEST_D_FIG1",
+                     name="TEST D1",
+                     purchase_price=0.0,
+                     estimated_value=60.0,
+                     status="in_stock",
+                     collection_id=cid)
+    f2 = _create_fig(session,
+                     serial_number="TEST_D_FIG2",
+                     name="TEST D2",
+                     purchase_price=0.0,
+                     estimated_value=60.0,
+                     status="in_stock",
+                     collection_id=cid)
+
+    figs = session.get(f"{API}/minifigures", params={"collection_id": cid}, timeout=20).json()
+    ev_sum = sum(float(f.get("estimated_value") or 0) for f in figs
+                 if f["id"] in (f1["id"], f2["id"]))
+    assert ev_sum == 120.0
+
+    # Both have total_cost=0 (no own purchase or extras) and profit=null (collection figs)
+    for f in figs:
+        if f["id"] in (f1["id"], f2["id"]):
+            assert f["total_cost"] == 0.0
+            assert f["profit"] is None
+
     summary = session.get(f"{API}/analytics/summary", timeout=20).json()
-    assert summary["stock_value"] >= 50.0
+    assert summary["stock_value"] >= 120.0
 
 
 # =====================================================================
-# 5. CRUD smoke (no regression)
+# Scenario E: Standalone in_stock with purchase_price 25€, no estimated_value, no sale_price
+#   → stock_value contribution = 25€ (fallback to purchase_price for standalone)
 # =====================================================================
-def test_crud_smoke_no_regression(session):
-    # Create collection
-    r = session.post(f"{API}/collections", json={"name": "TEST_M5_SMOKE", "purchase_price": 5.0}, timeout=20)
+def test_scenario_E_standalone_stock_uses_purchase_price_fallback(session):
+    fig = _create_fig(session,
+                      serial_number="TEST_E_STANDALONE_STOCK",
+                      name="TEST E",
+                      purchase_price=25.0,
+                      purchase_date=WIN_START,
+                      estimated_value=0.0,
+                      status="in_stock")
+    assert fig["total_cost"] == 25.0
+
+    # Stock value must include this 25€
+    s_before = session.get(f"{API}/analytics/summary", timeout=20).json()["stock_value"]
+    # Sanity check it's at least 25 (likely much more due to A/D figs as well)
+    assert s_before >= 25.0
+
+
+# =====================================================================
+# best-sellers sorts by revenue (not profit)
+# =====================================================================
+def test_best_sellers_sorted_by_revenue(session):
+    best = session.get(f"{API}/analytics/best-sellers",
+                       params={"start_date": WIN_START, "end_date": WIN_END},
+                       timeout=20).json()
+    # Window has at least: B sold 150€ (collection, null profit) and C sold 50€ (standalone, 15)
+    serials = {b["serial_number"]: b for b in best}
+    assert "TEST_B_SOLD" in serials
+    assert "TEST_C_STANDALONE" in serials
+    # B (150) must come before C (50) in the list
+    idx_b = next(i for i, b in enumerate(best) if b["serial_number"] == "TEST_B_SOLD")
+    idx_c = next(i for i, b in enumerate(best) if b["serial_number"] == "TEST_C_STANDALONE")
+    assert idx_b < idx_c, "best-sellers must sort by revenue desc (B 150 before C 50)"
+
+
+# =====================================================================
+# Update in_stock figure → summary stock_value reflects new value (no stale cache)
+# =====================================================================
+def test_update_in_stock_refreshes_stock_value(session):
+    # Create a fresh in-stock standalone fig with estimated_value 10
+    fig = _create_fig(session,
+                      serial_number="TEST_U_FIG",
+                      name="TEST Update",
+                      purchase_price=0.0,
+                      estimated_value=10.0,
+                      status="in_stock")
+    before = session.get(f"{API}/analytics/summary", timeout=20).json()["stock_value"]
+
+    # Bump estimated_value to 100
+    r = session.put(f"{API}/minifigures/{fig['id']}",
+                    json={"estimated_value": 100.0}, timeout=20)
     assert r.status_code == 200
-    cid = r.json()["id"]
-    CREATED_COLS.append(cid)
-    # Update
+
+    after = session.get(f"{API}/analytics/summary", timeout=20).json()["stock_value"]
+    # Delta must equal 90 (100 - 10)
+    assert round(after - before, 2) == 90.0, f"delta={after - before}"
+
+
+# =====================================================================
+# CRUD smoke test
+# =====================================================================
+def test_crud_smoke(session):
+    # Collection CRUD
+    cid = _create_col(session, "TEST_CRUD_COL", 5.0)
     r = session.put(f"{API}/collections/{cid}", json={"purchase_price": 7.5}, timeout=20)
     assert r.status_code == 200
-    # Create figure
-    r = session.post(f"{API}/minifigures", json={
-        "serial_number": "TEST_M5_SMOKE_FIG", "name": "smoke",
-        "purchase_price": 1.0, "status": "in_stock",
-    }, timeout=20)
+    assert r.json()["purchase_price"] == 7.5
+
+    # Minifigure CRUD
+    fig = _create_fig(session,
+                      serial_number="TEST_CRUD_FIG",
+                      name="smoke",
+                      purchase_price=1.0,
+                      status="in_stock")
+    r = session.put(f"{API}/minifigures/{fig['id']}",
+                    json={"purchase_price": 2.0}, timeout=20)
     assert r.status_code == 200
-    fid = r.json()["id"]
-    CREATED_FIGS.append(fid)
-    # Delete figure
-    assert session.delete(f"{API}/minifigures/{fid}", timeout=20).status_code == 200
-    # Re-deleting returns 404
-    assert session.delete(f"{API}/minifigures/{fid}", timeout=20).status_code == 404
-    CREATED_FIGS.remove(fid)
+    assert r.json()["purchase_price"] == 2.0
+
+    # Expense CRUD
+    eid = _create_exp(session, "TEST_CRUD_EXP", 1.0)
+    r = session.put(f"{API}/expenses/{eid}", json={"amount": 2.5}, timeout=20)
+    assert r.status_code == 200
+    assert r.json()["amount"] == 2.5
+
+    # Delete + verify 404
+    assert session.delete(f"{API}/minifigures/{fig['id']}", timeout=20).status_code == 200
+    assert session.delete(f"{API}/minifigures/{fig['id']}", timeout=20).status_code == 404
+    CREATED_FIGS.remove(fig["id"])

@@ -1,0 +1,40 @@
+{
+  "summary": "Iteration 6 verifies the REVERTED cashflow logic (no per-figure collection allocation). Rewrote /app/backend/tests/test_math_consistency.py with 8 new scenario tests (A-E + best-sellers sort + update-no-cache + CRUD smoke) and updated 2 stale assertions in backend_test.py (test_c_stock_value, test_best_sellers_endpoint) to match new logic. All 34 tests pass.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/analytics/summary", "issue": "Fields standalone_costs / extras_costs / cost_of_sold returned as Python int 0 (not 0.0) when no data — cosmetic; frontend & tests handle it."},
+      {"endpoint": "/api/analytics/summary", "issue": "stock_value is NOT date-filtered (intentional snapshot); document on UI so users don't confuse with period-bound metrics."},
+      {"endpoint": "/api/minifigures", "issue": "min_price/max_price filter compares against sale_price or purchase_price; for collection figs purchase_price=0 so they always pass min_price filter — minor UX inconsistency."},
+      {"endpoint": "/api/analytics/best-sellers", "issue": "When sale_price ties (same revenue), order is non-deterministic. Add secondary sort key (e.g., sale_date desc) for stable output."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_math_consistency.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/iter6_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "New cashflow contract verified end-to-end: per-figure total_cost = purchase_price + extras (no collection allocation); collection-figure profit always null; standalone sold profit = sale_price - total_cost.",
+    "stock_value fallback ladder (estimated_value > sale_price > purchase_price[standalone-only] > 0) works for all 5 scenarios A-E and matches user's Wunschpreis intent.",
+    "cashflow_profit = revenue - (Σ collection.purchase_price + Σ standalone fig.purchase_price + Σ extras + Σ global_expenses) holds in all isolated date-window tests.",
+    "best-sellers correctly sorts by revenue desc and emits from_collection flag + null profit for collection figures.",
+    "Dead code: build_collection_cost_map() and cost_with_collection() in server.py (lines 191-207) are no longer used by any endpoint. Safe to remove for clarity.",
+    "_sold_with_allocated_cost() now misleadingly named — it just sums own purchase_price + extras for standalone (0 for collection). Consider renaming to _sold_with_own_cost().",
+    "server.py is 815 lines — approaching split threshold; consider extracting analytics/* and CRUD blocks into separate routers.",
+    "report() endpoint includes per-sale 'profit' field copied from serialize_fig which is now null for collection figures — PDF/UI must handle null gracefully or substitute revenue."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_math_consistency.py",
+    "/app/backend/tests/backend_test.py"
+  ],
+  "success_rate": {"backend": "100% (34/34)", "frontend": "not tested (backend-only request)"},
+  "test_credentials": "N/A (single-user, no auth)",
+  "seed_data_creation": "Created TEST_A_*/B_*/C_*/D_*/E_* fixtures in isolated 2030-06 window (4 collections, 7 figures, 3 expenses) plus 1 update-test fig + CRUD smoke fixtures. All deleted via module-level cleanup fixture. Production data confirmed intact: GET /api/analytics/summary live shows revenue=30, collection_costs=100, global_expenses=10, total_outflow=110, cashflow_profit=-80, stock_value=0 — consistent with new logic.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Test suite has 2 files: backend_test.py (cashflow + CRUD + analytics regression, 2029 window) and test_math_consistency.py (new no-allocation logic + scenarios A-E, 2030 window). Both share module-scope cleanup fixtures and TEST_ prefix. NEW CONTRACT under test: (1) /api/minifigures returns total_cost = purchase_price + extras (purchase_price=0 for collection figs); (2) profit is null for collection figures, null for non-sold, else sale_price - total_cost; (3) /api/analytics/summary stock_value uses fallback chain estimated_value > sale_price (if >0) > purchase_price (standalone only) > 0; (4) cashflow_profit = revenue - (sum collection.purchase_price + sum standalone fig.purchase_price + sum extras + sum global expenses); (5) /api/analytics/best-sellers sorts by revenue desc, includes from_collection bool, profit=null for collection figures.",
+  "rca of the issue": "N/A — feature change verified working end-to-end. Old iteration-5 tests in backend_test.py (test_c_stock_value_uses_collection_allocation expecting >=50, and test_best_sellers_endpoint expecting profit=70) failed initially because they encoded the OLD per-figure collection-allocation logic. Both updated to match the reverted contract: stock_value just needs to be a non-negative number, and collection-figure best-sellers profit is null."
+}

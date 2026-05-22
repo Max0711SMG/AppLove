@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useMemo } from "react";
 import { Link } from "react-router-dom";
-import { Plus, Search, ImageOff, ArrowUp, ArrowDown, LayoutGrid, List as ListIcon } from "lucide-react";
+import { Plus, Search, ImageOff, ArrowUp, LayoutGrid, List as ListIcon } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import StatusBadge from "@/components/StatusBadge";
 import ConfirmDialog from "@/components/ConfirmDialog";
@@ -36,6 +36,8 @@ export default function Inventory() {
       if (collectionId === "none") res = res.filter((m) => !m.collection_id);
       setItems(res);
     }).catch(() => {});
+    // Bestandswert-KPIs immer mit-aktualisieren
+    refreshSummary();
   };
 
   useEffect(() => { listCollections().then(setCollections).catch(() => {}); }, []);
@@ -202,7 +204,6 @@ function FigureList({ items, onDelete }) {
 
 function FigureRow({ m, onDelete }) {
   const img = m.images?.[0] ? fileUrl(m.images[0]) : null;
-  const profit = m.profit;
   return (
     <div className="flex items-stretch hover:bg-zinc-50 transition-colors group" data-testid={`figure-row-${m.id}`}>
       <Link to={`/inventory/${m.id}`} className="flex items-stretch flex-1 min-w-0">
@@ -232,20 +233,27 @@ function FigureRow({ m, onDelete }) {
             </div>
           </div>
           <div className="hidden sm:flex flex-col items-end shrink-0 w-24">
-            <div className="font-mono-data text-[9px] uppercase tracking-wider text-zinc-400">Kosten</div>
-            <div className="font-mono-data text-sm font-bold text-zinc-950">{fmt(m.total_cost)}</div>
+            <div className="font-mono-data text-[9px] uppercase tracking-wider text-zinc-400">
+              {m.collection_id ? "Sammlung" : "Einkauf"}
+            </div>
+            <div className="font-mono-data text-sm font-bold text-zinc-950">
+              {m.collection_id ? <span className="text-[11px] text-[#0055BF]">inkl.</span> : fmt(m.total_cost)}
+            </div>
           </div>
           <div className="flex flex-col items-end shrink-0 w-24">
             <div className="font-mono-data text-[9px] uppercase tracking-wider text-zinc-400">
-              {m.status === "sold" ? "Gewinn" : (m.status === "gallery" ? "—" : "Preis?")}
+              {m.status === "sold" ? "Verkauf" : (m.status === "gallery" ? "Galerie" : "Bestandswert")}
             </div>
-            {profit !== null && profit !== undefined ? (
-              <div className={`font-mono-data text-sm font-bold inline-flex items-center gap-0.5 ${profit >= 0 ? "text-[#00963E]" : "text-[#E3000B]"}`}>
-                {profit >= 0 ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />}
-                {fmt(Math.abs(profit))}
+            {m.status === "sold" && m.sale_price != null ? (
+              <div className="font-mono-data text-sm font-bold inline-flex items-center gap-0.5 text-[#00963E]">
+                <ArrowUp className="w-3 h-3" />{fmt(m.sale_price)}
               </div>
-            ) : m.sale_price ? (
-              <div className="font-mono-data text-sm font-bold">{fmt(m.sale_price)}</div>
+            ) : m.status === "in_stock" ? (
+              ((m.estimated_value > 0) || (m.sale_price > 0)) ? (
+                <div className="font-mono-data text-sm font-bold text-zinc-700">≈ {fmt(m.estimated_value || m.sale_price)}</div>
+              ) : (
+                <div className="font-mono-data text-sm text-zinc-400">—</div>
+              )
             ) : (
               <div className="font-mono-data text-sm text-zinc-400">—</div>
             )}
@@ -268,7 +276,6 @@ function FigureRow({ m, onDelete }) {
 
 function FigureCard({ m, onDelete }) {
   const img = m.images?.[0] ? fileUrl(m.images[0]) : null;
-  const profit = m.profit;
   return (
     <div className="border border-zinc-200 bg-white hover:border-zinc-950 transition-all group flex flex-col" data-testid={`figure-card-${m.id}`}>
       <Link to={`/inventory/${m.id}`} className="block">
@@ -289,15 +296,21 @@ function FigureCard({ m, onDelete }) {
         )}
         <div className="grid grid-cols-2 gap-2 mt-1 pt-2 border-t border-zinc-100 text-right">
           <div className="text-left">
-            <div className="font-mono-data text-[9px] uppercase tracking-wider text-zinc-400">Kosten</div>
-            <div className="font-mono-data text-xs font-bold">{fmt(m.total_cost)}</div>
+            <div className="font-mono-data text-[9px] uppercase tracking-wider text-zinc-400">
+              {m.collection_id ? "Sammlung" : "Einkauf"}
+            </div>
+            <div className="font-mono-data text-xs font-bold">
+              {m.collection_id ? <span className="text-[10px] text-[#0055BF]">inkl.</span> : fmt(m.total_cost)}
+            </div>
           </div>
           <div>
             <div className="font-mono-data text-[9px] uppercase tracking-wider text-zinc-400">
-              {m.status === "sold" ? "Gewinn" : "—"}
+              {m.status === "sold" ? "Verkauf" : (m.status === "in_stock" ? "Wert" : "—")}
             </div>
-            {profit !== null && profit !== undefined ? (
-              <div className={`font-mono-data text-xs font-bold ${profit >= 0 ? "text-[#00963E]" : "text-[#E3000B]"}`}>{fmt(profit)}</div>
+            {m.status === "sold" && m.sale_price != null ? (
+              <div className="font-mono-data text-xs font-bold text-[#00963E]">{fmt(m.sale_price)}</div>
+            ) : m.status === "in_stock" && ((m.estimated_value > 0) || (m.sale_price > 0)) ? (
+              <div className="font-mono-data text-xs font-bold text-zinc-700">≈ {fmt(m.estimated_value || m.sale_price)}</div>
             ) : <div className="font-mono-data text-xs text-zinc-400">—</div>}
           </div>
         </div>
