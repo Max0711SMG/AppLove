@@ -1,2 +1,19 @@
 /* Minimal app-level overrides */
 .App { min-height: 100vh; }
+
+/* Try to make Emergent badge less intrusive */
+#emergent-badge,
+[data-emergent-badge],
+.emergent-badge,
+[class*="emergent-badge"] {
+  transform: scale(0.65) !important;
+  transform-origin: bottom right !important;
+  opacity: 0.5 !important;
+  pointer-events: auto !important;
+}
+
+#emergent-badge:hover,
+[data-emergent-badge]:hover,
+.emergent-badge:hover {
+  opacity: 1 !important;
+}

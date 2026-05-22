@@ -1,4 +1,4 @@
-from fastapi import FastAPI, APIRouter, UploadFile, File, HTTPException, Response
+from fastapi import FastAPI, APIRouter, UploadFile, File, HTTPException, Response, Query
 from dotenv import load_dotenv
 from starlette.middleware.cors import CORSMiddleware
 from motor.motor_asyncio import AsyncIOMotorClient
@@ -8,7 +8,7 @@ from pathlib import Path
 from pydantic import BaseModel, Field, ConfigDict
 from typing import List, Optional, Literal
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timezone, timedelta
 import requests
 from collections import defaultdict
 
@@ -16,12 +16,10 @@ from collections import defaultdict
 ROOT_DIR = Path(__file__).parent
 load_dotenv(ROOT_DIR / '.env')
 
-# MongoDB connection
 mongo_url = os.environ['MONGO_URL']
 client = AsyncIOMotorClient(mongo_url)
 db = client[os.environ['DB_NAME']]
 
-# Emergent Object Storage
 STORAGE_URL = "https://integrations.emergentagent.com/objstore/api/v1/storage"
 EMERGENT_KEY = os.environ.get("EMERGENT_LLM_KEY")
 APP_NAME = "minifig-tracker"
@@ -29,7 +27,6 @@ storage_key: Optional[str] = None
 
 app = FastAPI()
 api_router = APIRouter(prefix="/api")
-
 logging.basicConfig(level=logging.INFO, format='%(asctime)s - %(name)s - %(levelname)s - %(message)s')
 logger = logging.getLogger(__name__)
 
@@ -57,18 +54,12 @@ def put_object(path: str, data: bytes, content_type: str) -> dict:
 
 def get_object(path: str):
     key = init_storage()
-    resp = requests.get(
-        f"{STORAGE_URL}/objects/{path}",
-        headers={"X-Storage-Key": key}, timeout=60,
-    )
+    resp = requests.get(f"{STORAGE_URL}/objects/{path}", headers={"X-Storage-Key": key}, timeout=60)
     resp.raise_for_status()
     return resp.content, resp.headers.get("Content-Type", "application/octet-stream")
 
 
-MIME = {
-    "jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png",
-    "gif": "image/gif", "webp": "image/webp",
-}
+MIME = {"jpg": "image/jpeg", "jpeg": "image/jpeg", "png": "image/png", "gif": "image/gif", "webp": "image/webp"}
 
 
 # ============ Models ============
@@ -77,24 +68,26 @@ class ExtraExpense(BaseModel):
     amount: float = 0.0
 
 
+STATUS_VALUES = ("in_stock", "sold", "gallery")
+
+
 class MinifigureBase(BaseModel):
-    sku: str
+    serial_number: str  # was sku
     name: str
     theme: Optional[str] = None
-    set_id: Optional[str] = None
     condition: Optional[str] = "Gebraucht - Top"
     purchase_price: float = 0.0
     purchase_date: Optional[str] = None
     purchase_platform: Optional[str] = None
-    seller: Optional[str] = None
     sale_price: Optional[float] = None
     sale_date: Optional[str] = None
     sale_platform: Optional[str] = None
-    buyer: Optional[str] = None
-    status: Literal["in_stock", "sold"] = "in_stock"
+    status: Literal["in_stock", "sold", "gallery"] = "in_stock"
     notes: Optional[str] = ""
     images: List[str] = Field(default_factory=list)
     extras: List[ExtraExpense] = Field(default_factory=list)
+    collection_id: Optional[str] = None
+    is_draft: bool = False
 
 
 class MinifigureCreate(MinifigureBase):
@@ -102,23 +95,22 @@ class MinifigureCreate(MinifigureBase):
 
 
 class MinifigureUpdate(BaseModel):
-    sku: Optional[str] = None
+    serial_number: Optional[str] = None
     name: Optional[str] = None
     theme: Optional[str] = None
-    set_id: Optional[str] = None
     condition: Optional[str] = None
     purchase_price: Optional[float] = None
     purchase_date: Optional[str] = None
     purchase_platform: Optional[str] = None
-    seller: Optional[str] = None
     sale_price: Optional[float] = None
     sale_date: Optional[str] = None
     sale_platform: Optional[str] = None
-    buyer: Optional[str] = None
-    status: Optional[Literal["in_stock", "sold"]] = None
+    status: Optional[Literal["in_stock", "sold", "gallery"]] = None
     notes: Optional[str] = None
     images: Optional[List[str]] = None
     extras: Optional[List[ExtraExpense]] = None
+    collection_id: Optional[str] = None
+    is_draft: Optional[bool] = None
 
 
 class Minifigure(MinifigureBase):
@@ -145,12 +137,60 @@ def compute_profit(doc: dict) -> Optional[float]:
     return None
 
 
-def serialize(doc: dict) -> dict:
+def serialize_fig(doc: dict) -> dict:
     doc = {k: v for k, v in doc.items() if k != "_id"}
+    # Backward compatibility: rename sku → serial_number for old data
+    if "sku" in doc and "serial_number" not in doc:
+        doc["serial_number"] = doc.pop("sku")
+    doc.setdefault("collection_id", None)
+    doc.setdefault("is_draft", False)
     doc["extras_total"] = extras_total(doc)
     doc["total_cost"] = total_cost(doc)
     doc["profit"] = compute_profit(doc)
     return doc
+
+
+def date_in_range(date_str: Optional[str], start: Optional[str], end: Optional[str]) -> bool:
+    if not date_str:
+        return False
+    try:
+        d = datetime.fromisoformat(date_str[:10])
+    except Exception:
+        return False
+    if start:
+        try:
+            s = datetime.fromisoformat(start[:10])
+            if d < s:
+                return False
+        except Exception:
+            pass
+    if end:
+        try:
+            e = datetime.fromisoformat(end[:10])
+            if d > e:
+                return False
+        except Exception:
+            pass
+    return True
+
+
+async def build_collection_cost_map():
+    """Map collection_id -> (purchase_price, total_figure_count_excluding_drafts)"""
+    cols = await db.collections.find({}, {"_id": 0}).to_list(500)
+    figs = await db.minifigures.find({"collection_id": {"$ne": None}}, {"_id": 0}).to_list(5000)
+    counts: dict = defaultdict(int)
+    for f in figs:
+        if not f.get("is_draft"):
+            counts[f["collection_id"]] += 1
+    return {c["id"]: (float(c.get("purchase_price") or 0), max(counts.get(c["id"], 0), 1)) for c in cols}
+
+
+def cost_with_collection(doc: dict, col_map: dict) -> float:
+    cid = doc.get("collection_id")
+    if cid and cid in col_map:
+        price, count = col_map[cid]
+        return round(price / count + extras_total(doc), 2)
+    return total_cost(doc)
 
 
 # ============ Minifigures CRUD ============
@@ -162,7 +202,7 @@ async def create_minifigure(payload: MinifigureCreate):
     doc["created_at"] = now
     doc["updated_at"] = now
     await db.minifigures.insert_one(doc)
-    return serialize(doc)
+    return serialize_fig(doc)
 
 
 @api_router.get("/minifigures", response_model=List[Minifigure])
@@ -170,20 +210,40 @@ async def list_minifigures(
     status: Optional[str] = None,
     theme: Optional[str] = None,
     search: Optional[str] = None,
+    collection_id: Optional[str] = None,
+    is_draft: Optional[bool] = None,
+    min_price: Optional[float] = None,
+    max_price: Optional[float] = None,
 ):
     q: dict = {}
+    if is_draft is True:
+        q["is_draft"] = True
+    elif is_draft is False:
+        # Default: exclude drafts
+        q["$or"] = [{"is_draft": False}, {"is_draft": {"$exists": False}}]
     if status:
         q["status"] = status
     if theme:
         q["theme"] = theme
+    if collection_id:
+        q["collection_id"] = collection_id
     if search:
-        q["$or"] = [
+        s_or = [
             {"name": {"$regex": search, "$options": "i"}},
             {"sku": {"$regex": search, "$options": "i"}},
-            {"set_id": {"$regex": search, "$options": "i"}},
+            {"serial_number": {"$regex": search, "$options": "i"}},
         ]
+        if "$or" in q:
+            q = {"$and": [{"$or": q.pop("$or")}, {"$or": s_or}]}
+        else:
+            q["$or"] = s_or
     docs = await db.minifigures.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
-    return [serialize(d) for d in docs]
+    results = [serialize_fig(d) for d in docs]
+    if min_price is not None:
+        results = [d for d in results if (d.get("sale_price") or d.get("purchase_price") or 0) >= min_price]
+    if max_price is not None:
+        results = [d for d in results if (d.get("sale_price") or d.get("purchase_price") or 0) <= max_price]
+    return results
 
 
 @api_router.get("/minifigures/{fig_id}", response_model=Minifigure)
@@ -191,7 +251,7 @@ async def get_minifigure(fig_id: str):
     doc = await db.minifigures.find_one({"id": fig_id}, {"_id": 0})
     if not doc:
         raise HTTPException(404, "Minifigure not found")
-    return serialize(doc)
+    return serialize_fig(doc)
 
 
 @api_router.put("/minifigures/{fig_id}", response_model=Minifigure)
@@ -202,7 +262,7 @@ async def update_minifigure(fig_id: str, payload: MinifigureUpdate):
     if result.matched_count == 0:
         raise HTTPException(404, "Minifigure not found")
     doc = await db.minifigures.find_one({"id": fig_id}, {"_id": 0})
-    return serialize(doc)
+    return serialize_fig(doc)
 
 
 @api_router.delete("/minifigures/{fig_id}")
@@ -210,6 +270,166 @@ async def delete_minifigure(fig_id: str):
     result = await db.minifigures.delete_one({"id": fig_id})
     if result.deleted_count == 0:
         raise HTTPException(404, "Minifigure not found")
+    return {"ok": True}
+
+
+# ============ Collections ============
+class CollectionBase(BaseModel):
+    name: str
+    description: Optional[str] = ""
+    image: Optional[str] = None
+    purchase_price: float = 0.0
+    purchase_date: Optional[str] = None
+    purchase_platform: Optional[str] = None
+
+
+class CollectionCreate(CollectionBase):
+    pass
+
+
+class CollectionUpdate(BaseModel):
+    name: Optional[str] = None
+    description: Optional[str] = None
+    image: Optional[str] = None
+    purchase_price: Optional[float] = None
+    purchase_date: Optional[str] = None
+    purchase_platform: Optional[str] = None
+
+
+class Collection(CollectionBase):
+    model_config = ConfigDict(extra="ignore")
+    id: str
+    created_at: str
+    updated_at: str
+
+
+@api_router.post("/collections", response_model=Collection)
+async def create_collection(payload: CollectionCreate):
+    now = datetime.now(timezone.utc).isoformat()
+    doc = payload.model_dump()
+    doc["id"] = str(uuid.uuid4())
+    doc["created_at"] = now
+    doc["updated_at"] = now
+    await db.collections.insert_one(doc)
+    return {k: v for k, v in doc.items() if k != "_id"}
+
+
+@api_router.get("/collections")
+async def list_collections():
+    docs = await db.collections.find({}, {"_id": 0}).sort("created_at", -1).to_list(500)
+    out = []
+    for c in docs:
+        figs = await db.minifigures.find({"collection_id": c["id"]}, {"_id": 0}).to_list(2000)
+        figs = [serialize_fig(f) for f in figs if not f.get("is_draft")]
+        in_stock = [f for f in figs if f.get("status") == "in_stock"]
+        sold = [f for f in figs if f.get("status") == "sold"]
+        gallery = [f for f in figs if f.get("status") == "gallery"]
+        revenue = round(sum(float(f.get("sale_price") or 0) for f in sold), 2)
+        col_cost = float(c.get("purchase_price") or 0)
+        out.append({
+            **c,
+            "purchase_price": col_cost,
+            "figure_count": len(figs),
+            "in_stock_count": len(in_stock),
+            "sold_count": len(sold),
+            "gallery_count": len(gallery),
+            "revenue": revenue,
+            "profit": round(revenue - col_cost, 2),
+        })
+    return out
+
+
+@api_router.get("/collections/{cid}")
+async def get_collection(cid: str):
+    doc = await db.collections.find_one({"id": cid}, {"_id": 0})
+    if not doc:
+        raise HTTPException(404, "Collection not found")
+    return doc
+
+
+@api_router.put("/collections/{cid}", response_model=Collection)
+async def update_collection(cid: str, payload: CollectionUpdate):
+    update = {k: v for k, v in payload.model_dump().items() if v is not None}
+    update["updated_at"] = datetime.now(timezone.utc).isoformat()
+    result = await db.collections.update_one({"id": cid}, {"$set": update})
+    if result.matched_count == 0:
+        raise HTTPException(404, "Collection not found")
+    doc = await db.collections.find_one({"id": cid}, {"_id": 0})
+    return doc
+
+
+@api_router.delete("/collections/{cid}")
+async def delete_collection(cid: str):
+    # detach figures from collection
+    await db.minifigures.update_many({"collection_id": cid}, {"$set": {"collection_id": None}})
+    result = await db.collections.delete_one({"id": cid})
+    if result.deleted_count == 0:
+        raise HTTPException(404, "Collection not found")
+    return {"ok": True}
+
+
+# ============ Global Expenses ============
+class GlobalExpenseBase(BaseModel):
+    label: str
+    amount: float
+    date: Optional[str] = None
+    category: Optional[str] = "Sonstiges"
+    notes: Optional[str] = ""
+
+
+class GlobalExpenseCreate(GlobalExpenseBase):
+    pass
+
+
+class GlobalExpenseUpdate(BaseModel):
+    label: Optional[str] = None
+    amount: Optional[float] = None
+    date: Optional[str] = None
+    category: Optional[str] = None
+    notes: Optional[str] = None
+
+
+class GlobalExpense(GlobalExpenseBase):
+    model_config = ConfigDict(extra="ignore")
+    id: str
+    created_at: str
+
+
+@api_router.post("/expenses", response_model=GlobalExpense)
+async def create_expense(payload: GlobalExpenseCreate):
+    now = datetime.now(timezone.utc).isoformat()
+    doc = payload.model_dump()
+    doc["id"] = str(uuid.uuid4())
+    doc["created_at"] = now
+    if not doc.get("date"):
+        doc["date"] = now[:10]
+    await db.expenses.insert_one(doc)
+    return {k: v for k, v in doc.items() if k != "_id"}
+
+
+@api_router.get("/expenses")
+async def list_expenses(start_date: Optional[str] = None, end_date: Optional[str] = None):
+    docs = await db.expenses.find({}, {"_id": 0}).sort("date", -1).to_list(2000)
+    if start_date or end_date:
+        docs = [d for d in docs if date_in_range(d.get("date"), start_date, end_date)]
+    return docs
+
+
+@api_router.put("/expenses/{eid}", response_model=GlobalExpense)
+async def update_expense(eid: str, payload: GlobalExpenseUpdate):
+    update = {k: v for k, v in payload.model_dump().items() if v is not None}
+    result = await db.expenses.update_one({"id": eid}, {"$set": update})
+    if result.matched_count == 0:
+        raise HTTPException(404, "Expense not found")
+    doc = await db.expenses.find_one({"id": eid}, {"_id": 0})
+    return doc
+
+
+@api_router.delete("/expenses/{eid}")
+async def delete_expense(eid: str):
+    result = await db.expenses.delete_one({"id": eid})
+    if result.deleted_count == 0:
+        raise HTTPException(404, "Expense not found")
     return {"ok": True}
 
 
@@ -245,75 +465,104 @@ async def download(path: str):
     return Response(content=data, media_type=record.get("content_type", ct))
 
 
-# ============ Analytics ============
+# ============ Analytics with range filter ============
+async def _figures_in_range(start_date: Optional[str], end_date: Optional[str]):
+    docs = await db.minifigures.find({"status": "sold"}, {"_id": 0}).to_list(5000)
+    docs = [serialize_fig(d) for d in docs if not d.get("is_draft")]
+    if start_date or end_date:
+        docs = [d for d in docs if date_in_range(d.get("sale_date"), start_date, end_date)]
+    return docs
+
+
 @api_router.get("/analytics/summary")
-async def analytics_summary():
-    docs = await db.minifigures.find({}, {"_id": 0}).to_list(5000)
-    total_items = len(docs)
-    in_stock = [d for d in docs if d.get("status") == "in_stock"]
-    sold = [d for d in docs if d.get("status") == "sold"]
-    stock_value = sum(total_cost(d) for d in in_stock)
+async def analytics_summary(start_date: Optional[str] = None, end_date: Optional[str] = None):
+    all_docs = await db.minifigures.find({}, {"_id": 0}).to_list(5000)
+    all_docs = [serialize_fig(d) for d in all_docs if not d.get("is_draft")]
+    col_map = await build_collection_cost_map()
+    in_stock = [d for d in all_docs if d.get("status") == "in_stock"]
+    gallery = [d for d in all_docs if d.get("status") == "gallery"]
+    sold_all = [d for d in all_docs if d.get("status") == "sold"]
+    if start_date or end_date:
+        sold = [d for d in sold_all if date_in_range(d.get("sale_date"), start_date, end_date)]
+    else:
+        sold = sold_all
+    stock_value = sum(cost_with_collection(d, col_map) for d in in_stock)
     revenue = sum(float(d.get("sale_price") or 0) for d in sold)
-    cost_of_sold = sum(total_cost(d) for d in sold)
-    total_extras = sum(extras_total(d) for d in docs)
+    cost_of_sold = sum(cost_with_collection(d, col_map) for d in sold)
     profit = revenue - cost_of_sold
     roi = (profit / cost_of_sold * 100) if cost_of_sold > 0 else 0.0
     avg_profit = (profit / len(sold)) if sold else 0.0
     avg_sale = (revenue / len(sold)) if sold else 0.0
+
+    expenses = await db.expenses.find({}, {"_id": 0}).to_list(2000)
+    if start_date or end_date:
+        expenses = [e for e in expenses if date_in_range(e.get("date"), start_date, end_date)]
+    global_expenses = sum(float(e.get("amount") or 0) for e in expenses)
+
+    net_profit = profit - global_expenses
+
     return {
-        "total_items": total_items,
+        "total_items": len(all_docs),
         "in_stock_count": len(in_stock),
         "sold_count": len(sold),
+        "gallery_count": len(gallery),
         "stock_value": round(stock_value, 2),
         "revenue": round(revenue, 2),
         "cost_of_sold": round(cost_of_sold, 2),
-        "total_extras": round(total_extras, 2),
         "profit": round(profit, 2),
+        "global_expenses": round(global_expenses, 2),
+        "net_profit": round(net_profit, 2),
         "roi": round(roi, 2),
         "avg_profit_per_sale": round(avg_profit, 2),
         "avg_sale_price": round(avg_sale, 2),
     }
 
 
-@api_router.get("/analytics/timeseries")
-async def analytics_timeseries():
+async def _sold_with_allocated_cost(start_date, end_date):
     docs = await db.minifigures.find({"status": "sold"}, {"_id": 0}).to_list(5000)
-    by_month: dict = defaultdict(lambda: {"revenue": 0.0, "profit": 0.0, "cost": 0.0, "count": 0})
+    docs = [serialize_fig(d) for d in docs if not d.get("is_draft")]
+    col_map = await build_collection_cost_map()
+    if start_date or end_date:
+        docs = [d for d in docs if date_in_range(d.get("sale_date"), start_date, end_date)]
+    for d in docs:
+        d["allocated_cost"] = cost_with_collection(d, col_map)
+    return docs
+
+
+@api_router.get("/analytics/timeseries")
+async def analytics_timeseries(start_date: Optional[str] = None, end_date: Optional[str] = None, granularity: str = "month"):
+    docs = await _sold_with_allocated_cost(start_date, end_date)
+    fmt = "%Y-%m-%d" if granularity == "day" else "%Y-%m"
+    by_period: dict = defaultdict(lambda: {"revenue": 0.0, "profit": 0.0, "cost": 0.0, "count": 0})
     for d in docs:
         sale_date = d.get("sale_date")
         if not sale_date:
             continue
         try:
-            month = sale_date[:7]  # YYYY-MM
+            dt = datetime.fromisoformat(sale_date[:10])
+            period = dt.strftime(fmt)
         except Exception:
             continue
         revenue = float(d.get("sale_price") or 0)
-        cost = total_cost(d)
-        by_month[month]["revenue"] += revenue
-        by_month[month]["cost"] += cost
-        by_month[month]["profit"] += (revenue - cost)
-        by_month[month]["count"] += 1
-    result = [
-        {
-            "month": m,
-            "revenue": round(v["revenue"], 2),
-            "cost": round(v["cost"], 2),
-            "profit": round(v["profit"], 2),
-            "count": v["count"],
-        }
-        for m, v in sorted(by_month.items())
+        cost = d.get("allocated_cost", 0)
+        by_period[period]["revenue"] += revenue
+        by_period[period]["cost"] += cost
+        by_period[period]["profit"] += (revenue - cost)
+        by_period[period]["count"] += 1
+    return [
+        {"period": p, "revenue": round(v["revenue"], 2), "cost": round(v["cost"], 2), "profit": round(v["profit"], 2), "count": v["count"]}
+        for p, v in sorted(by_period.items())
     ]
-    return result
 
 
 @api_router.get("/analytics/by-theme")
-async def analytics_by_theme():
-    docs = await db.minifigures.find({"status": "sold"}, {"_id": 0}).to_list(5000)
+async def analytics_by_theme(start_date: Optional[str] = None, end_date: Optional[str] = None):
+    docs = await _sold_with_allocated_cost(start_date, end_date)
     by_theme: dict = defaultdict(lambda: {"revenue": 0.0, "profit": 0.0, "count": 0})
     for d in docs:
         theme = d.get("theme") or "Sonstige"
         revenue = float(d.get("sale_price") or 0)
-        cost = total_cost(d)
+        cost = d.get("allocated_cost", 0)
         by_theme[theme]["revenue"] += revenue
         by_theme[theme]["profit"] += (revenue - cost)
         by_theme[theme]["count"] += 1
@@ -324,13 +573,13 @@ async def analytics_by_theme():
 
 
 @api_router.get("/analytics/by-platform")
-async def analytics_by_platform():
-    docs = await db.minifigures.find({"status": "sold"}, {"_id": 0}).to_list(5000)
+async def analytics_by_platform(start_date: Optional[str] = None, end_date: Optional[str] = None):
+    docs = await _sold_with_allocated_cost(start_date, end_date)
     by_platform: dict = defaultdict(lambda: {"revenue": 0.0, "profit": 0.0, "count": 0})
     for d in docs:
         platform = d.get("sale_platform") or "Sonstige"
         revenue = float(d.get("sale_price") or 0)
-        cost = total_cost(d)
+        cost = d.get("allocated_cost", 0)
         by_platform[platform]["revenue"] += revenue
         by_platform[platform]["profit"] += (revenue - cost)
         by_platform[platform]["count"] += 1
@@ -341,16 +590,16 @@ async def analytics_by_platform():
 
 
 @api_router.get("/analytics/best-sellers")
-async def analytics_best_sellers(limit: int = 10):
-    docs = await db.minifigures.find({"status": "sold"}, {"_id": 0}).to_list(5000)
+async def analytics_best_sellers(limit: int = 10, start_date: Optional[str] = None, end_date: Optional[str] = None):
+    docs = await _sold_with_allocated_cost(start_date, end_date)
     enriched = []
     for d in docs:
         revenue = float(d.get("sale_price") or 0)
-        cost = total_cost(d)
+        cost = d.get("allocated_cost", 0)
         enriched.append({
             "id": d.get("id"),
             "name": d.get("name"),
-            "sku": d.get("sku"),
+            "serial_number": d.get("serial_number") or d.get("sku"),
             "theme": d.get("theme"),
             "revenue": round(revenue, 2),
             "profit": round(revenue - cost, 2),
@@ -365,9 +614,46 @@ async def list_themes():
     return sorted([t for t in themes if t])
 
 
+# ============ Report (data only, frontend builds PDF/PNG) ============
+@api_router.get("/report")
+async def report(start_date: Optional[str] = None, end_date: Optional[str] = None):
+    summary = await analytics_summary(start_date, end_date)
+    timeseries = await analytics_timeseries(start_date, end_date)
+    by_theme = await analytics_by_theme(start_date, end_date)
+    by_platform = await analytics_by_platform(start_date, end_date)
+    best = await analytics_best_sellers(10, start_date, end_date)
+    sold = await _figures_in_range(start_date, end_date)
+    expenses = await db.expenses.find({}, {"_id": 0}).to_list(2000)
+    if start_date or end_date:
+        expenses = [e for e in expenses if date_in_range(e.get("date"), start_date, end_date)]
+    return {
+        "generated_at": datetime.now(timezone.utc).isoformat(),
+        "range": {"start": start_date, "end": end_date},
+        "summary": summary,
+        "timeseries": timeseries,
+        "by_theme": by_theme,
+        "by_platform": by_platform,
+        "best_sellers": best,
+        "sales": [
+            {
+                "name": d.get("name"),
+                "serial_number": d.get("serial_number") or d.get("sku"),
+                "theme": d.get("theme"),
+                "sale_date": d.get("sale_date"),
+                "sale_platform": d.get("sale_platform"),
+                "sale_price": d.get("sale_price"),
+                "total_cost": d.get("total_cost"),
+                "profit": d.get("profit"),
+            }
+            for d in sorted(sold, key=lambda x: x.get("sale_date") or "", reverse=True)
+        ],
+        "expenses": expenses,
+    }
+
+
 @api_router.get("/")
 async def root():
-    return {"message": "Lego Minifigure Tracker API", "version": "1.1"}
+    return {"message": "Studsale Tracker API", "version": "2.0"}
 
 
 app.include_router(api_router)

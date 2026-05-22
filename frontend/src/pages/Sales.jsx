@@ -10,7 +10,7 @@ export default function Sales() {
   const [items, setItems] = useState([]);
 
   useEffect(() => {
-    listMinifigures({ status: "sold" }).then(setItems).catch(() => {});
+    listMinifigures({ status: "sold", is_draft: false }).then(setItems).catch(() => {});
   }, []);
 
   const totalRevenue = items.reduce((s, i) => s + Number(i.sale_price || 0), 0);
@@ -19,18 +19,14 @@ export default function Sales() {
 
   return (
     <div data-testid="sales-page">
-      <PageHeader
-        overline={t.sales.overline}
-        title={t.sales.title}
-        subtitle={t.sales.subtitle}
-      />
+      <PageHeader overline={t.sales.overline} title={t.sales.title} subtitle={t.sales.subtitle} />
 
       <div className="px-4 sm:px-6 md:px-10 py-6 sm:py-8 space-y-6">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <SalesStat label={t.sales.count} value={items.length} mono accent="#09090B" />
-          <SalesStat label={t.sales.totalRev} value={fmt(totalRevenue)} mono accent="#0055BF" />
-          <SalesStat label={t.detail.extrasTotal} value={fmt(totalExtras)} mono accent="#FFD500" />
-          <SalesStat label={t.sales.netProfit} value={fmt(totalProfit)} mono accent={totalProfit >= 0 ? "#00963E" : "#E3000B"} color={totalProfit >= 0 ? "#00963E" : "#E3000B"} />
+          <SalesStat label={t.sales.count} value={items.length} accent="#09090B" />
+          <SalesStat label={t.sales.totalRev} value={fmt(totalRevenue)} accent="#0055BF" />
+          <SalesStat label={t.detail.extrasTotal} value={fmt(totalExtras)} accent="#FFD500" />
+          <SalesStat label={t.sales.netProfit} value={fmt(totalProfit)} accent={totalProfit >= 0 ? "#00963E" : "#E3000B"} color={totalProfit >= 0 ? "#00963E" : "#E3000B"} />
         </div>
 
         <div className="border border-zinc-200 bg-white" data-testid="sales-table">
@@ -45,31 +41,29 @@ export default function Sales() {
               <table className="w-full">
                 <thead>
                   <tr className="bg-zinc-50 border-b border-zinc-200 text-[10px] font-bold uppercase tracking-wider text-zinc-500">
-                    <th className="text-left py-3 px-6">{t.sales.th.sku}</th>
+                    <th className="text-left py-3 px-5">{t.sales.th.serial}</th>
                     <th className="text-left py-3 px-4">{t.sales.th.name}</th>
                     <th className="text-left py-3 px-4">{t.sales.th.theme}</th>
                     <th className="text-left py-3 px-4">{t.sales.th.date}</th>
                     <th className="text-left py-3 px-4">{t.sales.th.platform}</th>
-                    <th className="text-left py-3 px-4">{t.sales.th.buyer}</th>
                     <th className="text-right py-3 px-4">{t.sales.th.cost}</th>
                     <th className="text-right py-3 px-4">{t.sales.th.price}</th>
-                    <th className="text-right py-3 px-6">{t.sales.th.profit}</th>
+                    <th className="text-right py-3 px-5">{t.sales.th.profit}</th>
                   </tr>
                 </thead>
                 <tbody>
                   {items.map((r) => (
                     <tr key={r.id} className="border-b border-zinc-100 hover:bg-zinc-50 transition-colors">
-                      <td className="py-3 px-6 font-mono-data text-xs">{r.sku}</td>
+                      <td className="py-3 px-5 font-mono-data text-xs">{r.serial_number}</td>
                       <td className="py-3 px-4 text-sm font-medium">
                         <Link to={`/inventory/${r.id}`} className="hover:text-[#E3000B]">{r.name}</Link>
                       </td>
                       <td className="py-3 px-4 text-sm text-zinc-600">{r.theme || "—"}</td>
                       <td className="py-3 px-4 font-mono-data text-xs text-zinc-600">{r.sale_date || "—"}</td>
                       <td className="py-3 px-4 text-sm text-zinc-600">{r.sale_platform || "—"}</td>
-                      <td className="py-3 px-4 text-sm text-zinc-600">{r.buyer || "—"}</td>
                       <td className="py-3 px-4 text-right font-mono-data text-sm text-zinc-600">{fmt(r.total_cost)}</td>
                       <td className="py-3 px-4 text-right font-mono-data text-sm font-bold">{fmt(r.sale_price)}</td>
-                      <td className="py-3 px-6 text-right">
+                      <td className="py-3 px-5 text-right">
                         <span className={`font-mono-data text-sm font-bold inline-flex items-center gap-1 ${r.profit >= 0 ? "text-[#00963E]" : "text-[#E3000B]"}`}>
                           {r.profit >= 0 ? <ArrowUp className="w-3 h-3" /> : <ArrowDown className="w-3 h-3" />}
                           {fmt(Math.abs(r.profit))}

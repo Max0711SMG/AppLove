@@ -4,7 +4,7 @@ import { ArrowLeft, Edit3, Trash2, ImageOff } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import StatusBadge from "@/components/StatusBadge";
 import ConfirmDialog from "@/components/ConfirmDialog";
-import { getMinifigure, deleteMinifigure, fileUrl } from "@/lib/api";
+import { getMinifigure, deleteMinifigure, fileUrl, listCollections } from "@/lib/api";
 import { fmt } from "@/components/StatCard";
 import { t } from "@/lib/i18n";
 import { toast } from "sonner";
@@ -15,17 +15,21 @@ export default function MinifigureDetail() {
   const [m, setM] = useState(null);
   const [active, setActive] = useState(0);
   const [confirmOpen, setConfirmOpen] = useState(false);
+  const [collections, setCollections] = useState([]);
 
   useEffect(() => {
     getMinifigure(id).then(setM).catch(() => navigate("/inventory"));
+    listCollections().then(setCollections).catch(() => {});
   }, [id, navigate]);
 
   if (!m) return <div className="p-10 text-sm text-zinc-500">{t.common.loading}</div>;
 
+  const collection = collections.find((c) => c.id === m.collection_id);
+
   const handleDelete = async () => {
     try {
       await deleteMinifigure(id);
-      toast.success(`${m.name} ${t.common.deleted.toLowerCase()}`);
+      toast.success(`${m.name} gelöscht`);
       navigate("/inventory");
     } catch {
       toast.error(t.common.deleteFailed);
@@ -35,7 +39,7 @@ export default function MinifigureDetail() {
   return (
     <div data-testid="minifigure-detail-page">
       <PageHeader
-        overline={`SKU / ${m.sku}`}
+        overline={`Seriennr. / ${m.serial_number}`}
         title={m.name}
         subtitle={m.theme}
         right={
@@ -56,7 +60,7 @@ export default function MinifigureDetail() {
       <div className="px-4 sm:px-6 md:px-10 py-6 sm:py-8 grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-3">
           <div className="aspect-square border border-zinc-200 bg-white overflow-hidden">
-            {m.images && m.images.length > 0 ? (
+            {m.images?.length > 0 ? (
               <img src={fileUrl(m.images[active])} alt={m.name} className="w-full h-full object-cover" />
             ) : (
               <div className="w-full h-full flex items-center justify-center bg-gradient-to-br from-zinc-50 to-zinc-100">
@@ -64,7 +68,7 @@ export default function MinifigureDetail() {
               </div>
             )}
           </div>
-          {m.images && m.images.length > 1 && (
+          {m.images?.length > 1 && (
             <div className="grid grid-cols-6 gap-2">
               {m.images.map((p, i) => (
                 <button key={p} onClick={() => setActive(i)} className={`aspect-square border ${active === i ? "border-zinc-950" : "border-zinc-200 hover:border-zinc-500"}`}>
@@ -76,7 +80,7 @@ export default function MinifigureDetail() {
         </div>
 
         <div className="space-y-4">
-          <div className="flex items-center gap-2">
+          <div className="flex items-center gap-2 flex-wrap">
             <StatusBadge status={m.status} />
             {m.condition && (
               <span className="inline-flex items-center px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider border border-zinc-200 text-zinc-700 bg-white">
@@ -86,24 +90,21 @@ export default function MinifigureDetail() {
           </div>
 
           <Block title={t.detail.sec.ident} code="01">
-            <Row label={t.detail.sku} value={m.sku} mono />
-            <Row label={t.detail.setId} value={m.set_id || "—"} mono />
+            <Row label={t.detail.serial} value={m.serial_number} mono />
             <Row label={t.detail.theme} value={m.theme || "—"} />
+            {collection && <Row label={t.detail.collection} value={<Link to={`/collections/${collection.id}`} className="hover:text-[#E3000B] underline-offset-2 hover:underline">{collection.name}</Link>} />}
           </Block>
 
           <Block title={t.detail.sec.purchase} code="02">
             <Row label={t.detail.cost} value={fmt(m.purchase_price)} mono />
             <Row label={t.detail.date} value={m.purchase_date || "—"} mono />
             <Row label={t.detail.platform} value={m.purchase_platform || "—"} />
-            <Row label={t.detail.seller} value={m.seller || "—"} />
           </Block>
 
           <Block title={t.detail.sec.extras} code="03">
-            {m.extras && m.extras.length > 0 ? (
+            {m.extras?.length > 0 ? (
               <>
-                {m.extras.map((e, i) => (
-                  <Row key={i} label={e.label || "—"} value={fmt(e.amount)} mono />
-                ))}
+                {m.extras.map((e, i) => <Row key={i} label={e.label || "—"} value={fmt(e.amount)} mono />)}
                 <div className="pt-2 mt-1 border-t border-zinc-200">
                   <Row label={t.detail.extrasTotal} value={fmt(m.extras_total)} mono bold />
                 </div>
@@ -117,7 +118,6 @@ export default function MinifigureDetail() {
             <Row label={t.detail.price} value={m.sale_price !== null && m.sale_price !== undefined ? fmt(m.sale_price) : "—"} mono />
             <Row label={t.detail.date} value={m.sale_date || "—"} mono />
             <Row label={t.detail.platform} value={m.sale_platform || "—"} />
-            <Row label={t.detail.buyer} value={m.buyer || "—"} />
             <div className="pt-2 mt-1 border-t border-zinc-200">
               <Row label={t.detail.profit} value={m.profit !== null && m.profit !== undefined ? fmt(m.profit) : "—"} mono bold accent={m.profit !== null && m.profit !== undefined ? (m.profit >= 0 ? "#00963E" : "#E3000B") : null} />
             </div>
@@ -135,7 +135,7 @@ export default function MinifigureDetail() {
         open={confirmOpen}
         onOpenChange={setConfirmOpen}
         title="Figur löschen?"
-        description={`"${m.name}" (${m.sku}) wird unwiderruflich entfernt.`}
+        description={`"${m.name}" (${m.serial_number}) wird unwiderruflich entfernt.`}
         confirmLabel="Endgültig löschen"
         onConfirm={handleDelete}
         testid="detail-delete-dialog"
