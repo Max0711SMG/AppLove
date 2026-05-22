@@ -4,7 +4,7 @@ import { Plus, Search, ImageOff, ArrowUp, ArrowDown, LayoutGrid, List as ListIco
 import PageHeader from "@/components/PageHeader";
 import StatusBadge from "@/components/StatusBadge";
 import ConfirmDialog from "@/components/ConfirmDialog";
-import { listMinifigures, listCollections, fileUrl, deleteMinifigure } from "@/lib/api";
+import { listMinifigures, listCollections, fileUrl, deleteMinifigure, getSummary } from "@/lib/api";
 import { fmt } from "@/components/StatCard";
 import { t } from "@/lib/i18n";
 import { toast } from "sonner";
@@ -19,6 +19,7 @@ export default function Inventory() {
   const [priceFilter, setPriceFilter] = useState("all");
   const [view, setView] = useState(() => localStorage.getItem("inv-view") || "list");
   const [deleteTarget, setDeleteTarget] = useState(null);
+  const [summary, setSummary] = useState(null);
 
   useEffect(() => { localStorage.setItem("inv-view", view); }, [view]);
 
@@ -38,6 +39,9 @@ export default function Inventory() {
   };
 
   useEffect(() => { listCollections().then(setCollections).catch(() => {}); }, []);
+
+  const refreshSummary = () => getSummary({ key: "all", start: null, end: null }).then(setSummary).catch(() => {});
+  useEffect(() => { refreshSummary(); }, []);
 
   useEffect(() => {
     const tid = setTimeout(fetchAll, 200);
@@ -74,6 +78,14 @@ export default function Inventory() {
       />
 
       <div className="px-4 sm:px-6 md:px-10 py-6 sm:py-8 space-y-4">
+        {/* Stock-Value KPI strip */}
+        <div className="grid grid-cols-2 md:grid-cols-4 gap-3" data-testid="inventory-kpis">
+          <KpiMini testid="inv-kpi-in-stock" label="Im Bestand" value={`${summary?.in_stock_count ?? 0}`} accent="#00963E" />
+          <KpiMini testid="inv-kpi-stock-value" label="Bestandswert" value={fmt(summary?.stock_value ?? 0)} accent="#E3000B" />
+          <KpiMini testid="inv-kpi-sold" label="Verkauft" value={`${summary?.sold_count ?? 0}`} accent="#0055BF" />
+          <KpiMini testid="inv-kpi-gallery" label="Galerie" value={`${summary?.gallery_count ?? 0}`} accent="#09090B" />
+        </div>
+
         {/* Filter Bar */}
         <div className="border border-zinc-200 bg-white" data-testid="inventory-filters">
           <div className="p-3 flex flex-wrap items-center gap-2">
@@ -167,6 +179,16 @@ function Pill({ active, onClick, children, testid }) {
       }`}>
       {children}
     </button>
+  );
+}
+
+function KpiMini({ label, value, accent, testid }) {
+  return (
+    <div className="border border-zinc-200 bg-white p-3 sm:p-4 relative" data-testid={testid}>
+      <span className="absolute top-0 left-0 w-1 h-full" style={{ background: accent }}></span>
+      <div className="font-mono-data text-[9px] uppercase tracking-[0.22em] text-zinc-500 pl-1">{label}</div>
+      <div className="font-mono-data text-lg sm:text-xl font-bold mt-1.5 pl-1">{value}</div>
+    </div>
   );
 }
 

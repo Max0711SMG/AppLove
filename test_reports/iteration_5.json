@@ -1,0 +1,36 @@
+{
+  "summary": "Iteration 5 verifies math consistency across ALL pages: per-figure allocated cost (collection_price/N + extras) in /api/minifigures + /api/minifigures/{id}, and cross-page aggregate consistency between list/detail and /api/analytics/summary. Added 8 new tests in /app/backend/tests/test_math_consistency.py using an isolated 2028-06 window. All 34 tests pass (26 existing regression + 8 new). User's exact scenario (Collection 100€/2 figs, 1 sold 115€, 1 in_stock estimated 40€, expense 10€) reports: revenue=115, total_outflow=110, cashflow_profit=5, stock_value=50, per-sold-figure profit=65. Standalone figures correctly use purchase_price+extras.",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/analytics/summary", "issue": "Fields standalone_costs / extras_costs / global_expenses returned as Python int 0 (not 0.0) when no data — cosmetic only, both backend tests and frontend handle it."},
+      {"endpoint": "/api/analytics/summary", "issue": "stock_value is NOT date-filtered (intentional — it's a snapshot asset, not a period flow). Document this clearly so users don't confuse it with a period-bound metric."},
+      {"endpoint": "/api/minifigures", "issue": "min_price/max_price filter compares against sale_price or purchase_price, NOT the new allocated total_cost — minor inconsistency. Consider switching to total_cost for consistent UX."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/test_math_consistency.py",
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "list_minifigures and get_minifigure now correctly recompute total_cost & profit via cost_with_collection — verified end-to-end. Per-figure profit (sold 115 − allocated 50 = 65) is consistent in /api/minifigures, /api/minifigures/{id}, and /api/analytics/best-sellers.",
+    "Math contract holds: Σ total_cost over sold (in window) == analytics.cost_of_sold, Σ total_cost over in_stock contributes to stock_value, revenue − (collection+standalone+extras+global_expenses) == cashflow_profit.",
+    "Standalone figures correctly fall back to purchase_price + extras (verified 12 + 5 = 17).",
+    "Minor inefficiency: list_minifigures calls build_collection_cost_map() on every request; for high traffic consider a request-scope cache, but file is fine at current scale (800 lines).",
+    "/api/minifigures min_price/max_price filter still uses raw sale_price/purchase_price — inconsistent with new allocated-cost reality if UI lets user filter by 'Kaufpreis'. Recommend filtering by total_cost for consistency.",
+    "server.py is now 800 lines — getting close to 'split into modules' threshold. Consider extracting analytics handlers and CRUD blocks into separate routers."
+  ],
+  "updated_files": [
+    "/app/backend/tests/test_math_consistency.py"
+  ],
+  "success_rate": {"backend": "100% (34/34)", "frontend": "not tested (backend-only request)"},
+  "test_credentials": "N/A (single-user, no auth)",
+  "seed_data_creation": "Created TEST_M5_* fixtures in 2028-06 window (collection, 2 figures, expense) + 1 standalone fig in 2028-07. All deleted via module-level cleanup fixture. Production data confirmed intact.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Test suite now has 2 files: backend_test.py (cashflow logic + CRUD, 2029 window) and test_math_consistency.py (per-figure allocated cost & cross-page consistency, 2028 window). Both share a 'module' or 'session' scope cleanup fixture and prefix data with TEST_. The contract under test: list_minifigures & get_minifigure return total_cost = collection_price/figure_count + extras for collection members, and purchase_price + extras for standalone. profit on sold = sale_price − total_cost. analytics.stock_value sums allocated total_cost over in_stock. analytics.cost_of_sold sums allocated total_cost over sold (within date range). cashflow_profit = revenue − (collection_costs + standalone_costs + extras_costs + global_expenses). Best-sellers profit is per-figure (not cashflow).",
+  "rca of the issue": "N/A — feature verified working end-to-end. One transient test failure during development was due to a standalone figure being placed inside the same 2028-06 isolation window as the cashflow scenario; fixed by moving it to 2028-07."
+}

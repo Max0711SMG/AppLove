@@ -252,7 +252,16 @@ async def list_minifigures(
         else:
             q["$or"] = s_or
     docs = await db.minifigures.find(q, {"_id": 0}).sort("created_at", -1).to_list(2000)
-    results = [serialize_fig(d) for d in docs]
+    col_map = await build_collection_cost_map()
+    results = []
+    for d in docs:
+        f = serialize_fig(d)
+        # Allokierter Einkauf (für Collection-Figuren = Collection-Preis / Anzahl Figuren + Extras;
+        # für Standalone = purchase_price + Extras)
+        f["total_cost"] = cost_with_collection(f, col_map)
+        if f.get("status") == "sold" and f.get("sale_price") is not None:
+            f["profit"] = round(float(f["sale_price"]) - f["total_cost"], 2)
+        results.append(f)
     if min_price is not None:
         results = [d for d in results if (d.get("sale_price") or d.get("purchase_price") or 0) >= min_price]
     if max_price is not None:
@@ -265,7 +274,12 @@ async def get_minifigure(fig_id: str):
     doc = await db.minifigures.find_one({"id": fig_id}, {"_id": 0})
     if not doc:
         raise HTTPException(404, "Minifigure not found")
-    return serialize_fig(doc)
+    col_map = await build_collection_cost_map()
+    f = serialize_fig(doc)
+    f["total_cost"] = cost_with_collection(f, col_map)
+    if f.get("status") == "sold" and f.get("sale_price") is not None:
+        f["profit"] = round(float(f["sale_price"]) - f["total_cost"], 2)
+    return f
 
 
 @api_router.put("/minifigures/{fig_id}", response_model=Minifigure)

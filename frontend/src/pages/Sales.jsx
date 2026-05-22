@@ -1,32 +1,44 @@
 import React, { useEffect, useState } from "react";
 import { Link } from "react-router-dom";
 import PageHeader from "@/components/PageHeader";
-import { listMinifigures } from "@/lib/api";
+import { listMinifigures, getSummary } from "@/lib/api";
 import { fmt } from "@/components/StatCard";
 import { ArrowUp, ArrowDown, Tag } from "lucide-react";
 import { t } from "@/lib/i18n";
 
 export default function Sales() {
   const [items, setItems] = useState([]);
+  const [summary, setSummary] = useState(null);
 
   useEffect(() => {
-    listMinifigures({ status: "sold", is_draft: false }).then(setItems).catch(() => {});
+    Promise.all([
+      listMinifigures({ status: "sold", is_draft: false }),
+      getSummary({ key: "all", start: null, end: null }),
+    ]).then(([sold, s]) => { setItems(sold); setSummary(s); }).catch(() => {});
   }, []);
 
+  // Σ aller Zeilen-Werte — math identisch mit Tabelle
   const totalRevenue = items.reduce((s, i) => s + Number(i.sale_price || 0), 0);
-  const totalProfit = items.reduce((s, i) => s + Number(i.profit || 0), 0);
-  const totalExtras = items.reduce((s, i) => s + Number(i.extras_total || 0), 0);
+  const totalCost = items.reduce((s, i) => s + Number(i.total_cost || 0), 0);
+  const grossProfit = items.reduce((s, i) => s + Number(i.profit || 0), 0);
+  const stockValue = summary?.stock_value ?? 0;
 
   return (
     <div data-testid="sales-page">
       <PageHeader overline={t.sales.overline} title={t.sales.title} subtitle={t.sales.subtitle} />
 
       <div className="px-4 sm:px-6 md:px-10 py-6 sm:py-8 space-y-6">
-        <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
-          <SalesStat label={t.sales.count} value={items.length} accent="#09090B" />
-          <SalesStat label={t.sales.totalRev} value={fmt(totalRevenue)} accent="#0055BF" />
-          <SalesStat label={t.detail.extrasTotal} value={fmt(totalExtras)} accent="#FFD500" />
-          <SalesStat label={t.sales.netProfit} value={fmt(totalProfit)} accent={totalProfit >= 0 ? "#00963E" : "#E3000B"} color={totalProfit >= 0 ? "#00963E" : "#E3000B"} />
+        <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
+          <SalesStat testid="sales-kpi-count" label="Anzahl Verkäufe" value={items.length} accent="#09090B" />
+          <SalesStat testid="sales-kpi-revenue" label="Umsatz" value={fmt(totalRevenue)} accent="#0055BF" />
+          <SalesStat testid="sales-kpi-cost" label="Einkauf (verkauft)" value={fmt(totalCost)} accent="#71717A" />
+          <SalesStat testid="sales-kpi-gross" label="Brutto-Gewinn" value={fmt(grossProfit)}
+            accent={grossProfit >= 0 ? "#00963E" : "#E3000B"} color={grossProfit >= 0 ? "#00963E" : "#E3000B"} />
+          <SalesStat testid="sales-kpi-stock-value" label="Bestandswert" value={fmt(stockValue)} accent="#E3000B" />
+        </div>
+
+        <div className="text-[11px] font-mono-data text-zinc-500 uppercase tracking-wider px-1">
+          Brutto-Gewinn = Umsatz − Einkauf (anteilig Collection). Globale Ausgaben & Bestand siehe Übersicht (Cashflow-Gewinn).
         </div>
 
         <div className="border border-zinc-200 bg-white" data-testid="sales-table">

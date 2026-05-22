@@ -61,7 +61,7 @@ export default function Analytics() {
             <SmallStat label="Kosten" value={fmt(totalCost)} accent="#71717A" />
             <SmallStat label="Gewinn (Cashflow)" value={fmt(finalProfit)} accent={finalProfit >= 0 ? "#00963E" : "#E3000B"} color={finalProfit >= 0 ? "#00963E" : "#E3000B"} />
             <SmallStat label="Rendite" value={`${(summary.roi ?? 0).toFixed(1)}%`} accent="#FFD500" />
-            <SmallStat label="Ø Verkaufspreis" value={fmt(summary.avg_sale_price ?? 0)} accent="#E3000B" />
+            <SmallStat label="Bestandswert" value={fmt(summary.stock_value ?? 0)} accent="#E3000B" />
           </div>
         )}
 
@@ -79,15 +79,12 @@ export default function Analytics() {
                   <XAxis dataKey="period" tickLine={false} axisLine={{ stroke: "#e4e4e7" }} tick={{ fontSize: 11 }} />
                   <YAxis tickLine={false} axisLine={false} tickFormatter={(v) => `€${v}`} tick={{ fontSize: 11 }} width={56} />
                   <Tooltip contentStyle={tooltipStyle} labelStyle={tooltipLabel} formatter={(v, n) => [fmt(v), n]} cursor={{ fill: "rgba(9,9,11,0.04)" }} />
-                  <Bar dataKey="Umsatz" fill="#0055BF" maxBarSize={20} radius={[1, 1, 0, 0]}>
-                    <LabelList dataKey="Umsatz" position="top" formatter={(v) => `€${v}`} style={labelStyle} />
-                  </Bar>
+                  <Bar dataKey="Umsatz" fill="#0055BF" maxBarSize={20} radius={[1, 1, 0, 0]} />
                   <Bar dataKey="Kosten" fill="#A1A1AA" maxBarSize={20} radius={[1, 1, 0, 0]} />
                   <Bar dataKey="Gewinn" maxBarSize={20} radius={[1, 1, 0, 0]}>
                     {chartData.map((d, i) => (
                       <Cell key={i} fill={d.Gewinn >= 0 ? "#00963E" : "#E3000B"} />
                     ))}
-                    <LabelList dataKey="Gewinn" position="top" formatter={(v) => `€${v}`} style={labelStyle} />
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>

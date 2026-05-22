@@ -105,9 +105,7 @@ export default function Dashboard() {
                     <XAxis dataKey="period" tickLine={false} axisLine={{ stroke: "#e4e4e7" }} tick={{ fontSize: 11 }} />
                     <YAxis tickLine={false} axisLine={false} tickFormatter={(v) => `€${v}`} tick={{ fontSize: 11 }} width={50} />
                     <Tooltip contentStyle={tooltipStyle} labelStyle={tooltipLabel} formatter={(v, n) => [fmt(v), n]} cursor={{ fill: "rgba(9,9,11,0.04)" }} />
-                    <Bar dataKey="Umsatz" fill="#0055BF" maxBarSize={18} radius={[1, 1, 0, 0]}>
-                      <LabelList dataKey="Umsatz" position="top" formatter={(v) => `€${v}`} style={labelStyle} />
-                    </Bar>
+                    <Bar dataKey="Umsatz" fill="#0055BF" maxBarSize={18} radius={[1, 1, 0, 0]} />
                     <Bar dataKey="Kosten" fill="#A1A1AA" maxBarSize={18} radius={[1, 1, 0, 0]} />
                     <Bar dataKey="Gewinn" maxBarSize={18} radius={[1, 1, 0, 0]}>
                       {chartData.map((d, i) => (
