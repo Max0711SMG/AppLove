@@ -1,0 +1,138 @@
+{
+  "theme": "light",
+  "archetype": "4 (Swiss & High-Contrast)",
+  "vibe": "Industrial Control Room meets High-End Archive. Objective, rigid, functional-first, using pure primary colors as semantic markers against a stark monochrome base.",
+  "colors": {
+    "background": {
+      "default": "#FAFAFA",
+      "surface": "#FFFFFF",
+      "surface_hover": "#F4F4F5"
+    },
+    "text": {
+      "primary": "#09090B",
+      "secondary": "#71717A",
+      "inverse": "#FFFFFF",
+      "data": "#27272A"
+    },
+    "borders": {
+      "default": "#E4E4E7",
+      "focus": "#09090B",
+      "divider": "#F4F4F5"
+    },
+    "brand_accents": {
+      "lego_red": "#E3000B",
+      "lego_blue": "#0055BF",
+      "lego_yellow": "#FFD500",
+      "lego_green": "#00963E"
+    },
+    "status": {
+      "in_stock": "#00963E",
+      "sold": "#E3000B",
+      "profit": "#00963E",
+      "loss": "#E3000B"
+    }
+  },
+  "typography": {
+    "fonts": {
+      "headings": "'Cabinet Grotesk', sans-serif",
+      "body": "'Satoshi', sans-serif",
+      "data_and_mono": "'JetBrains Mono', monospace"
+    },
+    "hierarchy": {
+      "h1": "text-4xl tracking-tighter font-black text-zinc-950 uppercase",
+      "h2": "text-2xl tracking-tight font-bold text-zinc-900",
+      "h3": "text-lg tracking-tight font-semibold text-zinc-900",
+      "body": "text-sm text-zinc-700 leading-relaxed",
+      "data_large": "font-mono text-3xl font-bold tracking-tight text-zinc-950",
+      "data_small": "font-mono text-xs font-medium text-zinc-600 tracking-wider",
+      "overline": "text-xs font-bold uppercase tracking-[0.2em] text-zinc-500"
+    }
+  },
+  "layout": {
+    "spacing_scale": "generous_padding_dense_data",
+    "dashboard_grid": "grid-cols-1 md:grid-cols-3 lg:grid-cols-4 gap-4",
+    "bento_rules": "All containers have 1px solid borders, no shadows, sharp or slightly rounded corners (rounded-sm max). Everything must optically align to a rigid grid.",
+    "page_container": "max-w-[1600px] mx-auto p-4 md:p-8"
+  },
+  "components": {
+    "cards": {
+      "base": "bg-white border border-zinc-200 rounded-sm p-6",
+      "hover": "hover:border-zinc-900 transition-colors duration-200",
+      "data_widget": "flex flex-col gap-2"
+    },
+    "buttons": {
+      "primary": "bg-zinc-950 text-white rounded-none px-6 py-2 font-bold tracking-wide hover:bg-zinc-800 transition-colors",
+      "secondary": "bg-transparent border border-zinc-200 text-zinc-900 rounded-none px-6 py-2 font-semibold hover:border-zinc-900 transition-colors",
+      "danger": "bg-[#E3000B] text-white rounded-none px-6 py-2 font-bold hover:bg-red-800 transition-colors"
+    },
+    "tables": {
+      "wrapper": "w-full border border-zinc-200 bg-white rounded-sm overflow-hidden",
+      "header": "bg-zinc-50 border-b border-zinc-200 text-xs font-bold uppercase tracking-wider text-zinc-500 text-left py-3 px-4",
+      "row": "border-b border-zinc-100 hover:bg-zinc-50 transition-colors",
+      "cell": "py-3 px-4 text-sm align-middle",
+      "data_cell": "font-mono text-sm align-middle"
+    },
+    "forms": {
+      "input": "border border-zinc-200 bg-zinc-50 rounded-none px-3 py-2 text-sm focus:outline-none focus:ring-1 focus:ring-zinc-950 focus:border-zinc-950 transition-all w-full",
+      "label": "block text-xs font-bold uppercase tracking-wide text-zinc-900 mb-1.5"
+    },
+    "tags": {
+      "base": "inline-flex items-center px-2 py-0.5 rounded-none text-xs font-bold uppercase tracking-wider border",
+      "in_stock": "border-[#00963E] text-[#00963E] bg-green-50",
+      "sold": "border-[#E3000B] text-[#E3000B] bg-red-50",
+      "theme": "border-[#0055BF] text-[#0055BF] bg-blue-50"
+    }
+  },
+  "charts": {
+    "library": "Recharts (Shadcn Chart wrapper)",
+    "styling": {
+      "lines": "Stroke width 2px, no curve (step or linear), solid colors.",
+      "bars": "Sharp edges (radius 0), solid colors.",
+      "colors": [
+        "#09090B",
+        "#E3000B",
+        "#0055BF",
+        "#FFD500"
+      ],
+      "grid": "stroke-zinc-100 stroke-dasharray-none"
+    }
+  },
+  "icons": {
+    "library": "lucide-react",
+    "style": "Stroke width 1.5, sharp and geometric variants where possible."
+  },
+  "interactions": {
+    "hover": "High contrast shifts. Text color MUST be explicitly set on hover. Borders shift from gray to black.",
+    "focus": "Sharp 1px solid ring of zinc-950. No blurry focus rings.",
+    "motion": "Fast and snappy. 150ms ease-out transitions. No bouncy springs."
+  },
+  "testing": {
+    "rules": [
+      "All interactive elements MUST include data-testid.",
+      "data-testid format: kebab-case, role-based. e.g., 'dashboard-revenue-kpi', 'inventory-add-button'."
+    ]
+  },
+  "media_urls": [
+    {
+      "category": "inventory_mock_1",
+      "url": "https://images.unsplash.com/photo-1472457974886-0ebcd59440cc?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2MTJ8MHwxfHNlYXJjaHwxfHxsZWdvJTIwbWluaWZpZ3VyZSUyMHBvcnRyYWl0fGVufDB8fHx8MTc3OTQ3MjM4Mnww&ixlib=rb-4.1.0&q=85",
+      "description": "White Stormtrooper minifig for sample data"
+    },
+    {
+      "category": "inventory_mock_2",
+      "url": "https://images.unsplash.com/photo-1538448174498-9956c159edb0?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2MTJ8MHwxfHNlYXJjaHwyfHxsZWdvJTIwbWluaWZpZ3VyZSUyMHBvcnRyYWl0fGVufDB8fHx8MTc3OTQ3MjM4Mnww&ixlib=rb-4.1.0&q=85",
+      "description": "LEGO Batman figurine for sample data"
+    },
+    {
+      "category": "inventory_mock_3",
+      "url": "https://images.unsplash.com/photo-1560529177-261a781ad3b3?crop=entropy&cs=srgb&fm=jpg&ixid=M3w4NjA2MTJ8MHwxfHNlYXJjaHwzfHxsZWdvJTIwbWluaWZpZ3VyZSUyMHBvcnRyYWl0fGVufDB8fHx8MTc3OTQ3MjM4Mnww&ixlib=rb-4.1.0&q=85",
+      "description": "Lego minifig head toy lot for sample data"
+    }
+  ],
+  "instructions_to_main_agent": [
+    "Build standard Shadcn components but override classes to remove rounded corners (use rounded-none or rounded-sm) to fit the Swiss Brutalist/Industrial tracker vibe.",
+    "Data metrics and SKUs MUST use JetBrains Mono or monospace styling.",
+    "Implement the layout strictly with 1px zinc-200 borders framing sections. Use 'grid-cols-1 md:grid-cols-4' for the dashboard control room layout.",
+    "Use standard JS files for React components, no TSX."
+  ]
+}
