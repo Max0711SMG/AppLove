@@ -5,12 +5,12 @@ import { getTimeseries, getByPlatform, getBestSellers, getSummary } from "@/lib/
 import { fmt } from "@/components/StatCard";
 import { t } from "@/lib/i18n";
 import {
-  ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid,
-  PieChart, Pie, Cell, ComposedChart, Area, Line, LabelList,
+  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid,
+  PieChart, Pie, Cell, LabelList,
 } from "recharts";
 
 const COLORS = ["#0055BF", "#E3000B", "#FFD500", "#00963E", "#09090B", "#71717A"];
-const labelStyle = { fill: "#27272A", fontFamily: "JetBrains Mono", fontSize: 10, fontWeight: 700 };
+const labelStyle = { fill: "#27272A", fontFamily: "JetBrains Mono", fontSize: 9, fontWeight: 700 };
 const tooltipStyle = { border: "1px solid #09090B", borderRadius: 0, fontFamily: "JetBrains Mono", fontSize: 12, padding: "8px 12px" };
 const tooltipLabel = { color: "#71717A", fontWeight: 700, fontSize: 10, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 4 };
 
@@ -35,6 +35,15 @@ export default function Analytics() {
 
   const hasData = series.length > 0 || byPlatform.length > 0;
 
+  const chartData = series.map((s) => ({
+    period: s.period,
+    Umsatz: s.revenue,
+    Kosten: s.cost,
+    Gewinn: s.profit,
+  }));
+
+  const finalProfit = summary?.net_profit ?? 0;
+
   return (
     <div data-testid="analytics-page">
       <PageHeader
@@ -47,11 +56,11 @@ export default function Analytics() {
       <div className="px-4 sm:px-6 md:px-10 py-6 sm:py-8 space-y-6">
         {summary && (
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
-            <SmallStat label={t.analytics.revenue} value={fmt(summary.revenue)} accent="#0055BF" />
-            <SmallStat label={t.analytics.profit} value={fmt(summary.profit)} accent="#00963E" color={summary.profit >= 0 ? "#00963E" : "#E3000B"} />
-            <SmallStat label={t.analytics.roi} value={`${summary.roi.toFixed(1)}%`} accent="#FFD500" />
-            <SmallStat label={t.analytics.avgSale} value={fmt(summary.avg_sale_price)} accent="#E3000B" />
-            <SmallStat label={t.analytics.avgProfit} value={fmt(summary.avg_profit_per_sale)} accent="#09090B" />
+            <SmallStat label="Umsatz" value={fmt(summary.revenue)} accent="#0055BF" />
+            <SmallStat label="Kosten" value={fmt((summary.cost_of_sold || 0) + (summary.global_expenses || 0))} accent="#71717A" />
+            <SmallStat label="Gewinn" value={fmt(finalProfit)} accent={finalProfit >= 0 ? "#00963E" : "#E3000B"} color={finalProfit >= 0 ? "#00963E" : "#E3000B"} />
+            <SmallStat label="Rendite" value={`${(summary.roi ?? 0).toFixed(1)}%`} accent="#FFD500" />
+            <SmallStat label="Ø Verkaufspreis" value={fmt(summary.avg_sale_price ?? 0)} accent="#E3000B" />
           </div>
         )}
 
@@ -62,30 +71,30 @@ export default function Analytics() {
           </div>
         ) : (
           <>
-            <ChartCard title={t.analytics.revOverTime} code="A1" testid="chart-timeseries">
-              <ResponsiveContainer width="100%" height={340}>
-                <ComposedChart data={series} margin={{ left: 8, right: 24, top: 30, bottom: 8 }}>
-                  <defs>
-                    <linearGradient id="a-rev" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#0055BF" stopOpacity={0.18} />
-                      <stop offset="100%" stopColor="#0055BF" stopOpacity={0} />
-                    </linearGradient>
-                    <linearGradient id="a-cost" x1="0" y1="0" x2="0" y2="1">
-                      <stop offset="0%" stopColor="#E4E4E7" stopOpacity={0.8} />
-                      <stop offset="100%" stopColor="#E4E4E7" stopOpacity={0.2} />
-                    </linearGradient>
-                  </defs>
+            <ChartCard title="Umsatz · Kosten · Gewinn im Zeitverlauf" code="A1" testid="chart-timeseries">
+              <ResponsiveContainer width="100%" height={360}>
+                <BarChart data={chartData} margin={{ left: 8, right: 24, top: 30, bottom: 8 }} barGap={4}>
                   <CartesianGrid stroke="#f4f4f5" vertical={false} strokeDasharray="2 2" />
                   <XAxis dataKey="period" tickLine={false} axisLine={{ stroke: "#e4e4e7" }} tick={{ fontSize: 11 }} />
                   <YAxis tickLine={false} axisLine={false} tickFormatter={(v) => `€${v}`} tick={{ fontSize: 11 }} width={56} />
-                  <Tooltip contentStyle={tooltipStyle} labelStyle={tooltipLabel} formatter={(v, n) => [fmt(v), n]} />
-                  <Area type="monotone" dataKey="cost" stroke="#A1A1AA" strokeWidth={1} fill="url(#a-cost)" name={t.common.cost} dot={false} />
-                  <Area type="monotone" dataKey="revenue" stroke="#0055BF" strokeWidth={1.5} fill="url(#a-rev)" name={t.analytics.revenue} dot={{ r: 3, fill: "#0055BF", stroke: "white", strokeWidth: 1.5 }}>
-                    <LabelList dataKey="revenue" position="top" formatter={(v) => `€${v}`} style={labelStyle} />
-                  </Area>
-                  <Line type="monotone" dataKey="profit" stroke="#00963E" strokeWidth={1.5} dot={{ r: 3.5, fill: "#00963E", stroke: "white", strokeWidth: 1.5 }} name={t.analytics.profit} />
-                </ComposedChart>
+                  <Tooltip contentStyle={tooltipStyle} labelStyle={tooltipLabel} formatter={(v, n) => [fmt(v), n]} cursor={{ fill: "rgba(9,9,11,0.04)" }} />
+                  <Bar dataKey="Umsatz" fill="#0055BF" maxBarSize={56} radius={[1, 1, 0, 0]}>
+                    <LabelList dataKey="Umsatz" position="top" formatter={(v) => `€${v}`} style={labelStyle} />
+                  </Bar>
+                  <Bar dataKey="Kosten" fill="#A1A1AA" maxBarSize={56} radius={[1, 1, 0, 0]} />
+                  <Bar dataKey="Gewinn" maxBarSize={56} radius={[1, 1, 0, 0]}>
+                    {chartData.map((d, i) => (
+                      <Cell key={i} fill={d.Gewinn >= 0 ? "#00963E" : "#E3000B"} />
+                    ))}
+                    <LabelList dataKey="Gewinn" position="top" formatter={(v) => `€${v}`} style={labelStyle} />
+                  </Bar>
+                </BarChart>
               </ResponsiveContainer>
+              <div className="flex items-center gap-5 pt-3 mt-2 border-t border-zinc-100 px-2">
+                <LegendPill color="#0055BF" label="Umsatz" />
+                <LegendPill color="#A1A1AA" label="Kosten" />
+                <LegendPill color="#00963E" label="Gewinn" />
+              </div>
             </ChartCard>
 
             <ChartCard title={t.analytics.revByPlatform} code="A2" testid="chart-by-platform">
@@ -129,8 +138,8 @@ export default function Analytics() {
                       <th className="text-left py-3 px-4">Name</th>
                       <th className="text-left py-3 px-4">Seriennr.</th>
                       <th className="text-left py-3 px-4">Thema</th>
-                      <th className="text-right py-3 px-4">{t.analytics.revenue}</th>
-                      <th className="text-right py-3 px-4">{t.analytics.profit}</th>
+                      <th className="text-right py-3 px-4">Umsatz</th>
+                      <th className="text-right py-3 px-4">Gewinn</th>
                     </tr>
                   </thead>
                   <tbody>
@@ -173,6 +182,14 @@ function ChartCard({ title, code, children, testid }) {
         <h3 className="font-display text-lg uppercase tracking-tight">{title}</h3>
       </div>
       <div className="p-4">{children}</div>
+    </div>
+  );
+}
+
+function LegendPill({ color, label }) {
+  return (
+    <div className="flex items-center gap-1.5 font-mono-data text-[10px] uppercase tracking-wider text-zinc-700">
+      <span className="w-2.5 h-2.5" style={{ background: color }}></span> {label}
     </div>
   );
 }

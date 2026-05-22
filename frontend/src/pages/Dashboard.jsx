@@ -7,7 +7,13 @@ import StatusBadge from "@/components/StatusBadge";
 import RangeFilter from "@/components/RangeFilter";
 import { getSummary, getTimeseries, getBestSellers, listMinifigures } from "@/lib/api";
 import { t } from "@/lib/i18n";
-import { ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid, Area, ComposedChart, LabelList } from "recharts";
+import {
+  ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid, LabelList, Cell,
+} from "recharts";
+
+const tooltipStyle = { border: "1px solid #09090B", borderRadius: 0, fontFamily: "JetBrains Mono", fontSize: 12, padding: "8px 12px" };
+const tooltipLabel = { color: "#71717A", fontWeight: 700, fontSize: 10, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 4 };
+const labelStyle = { fill: "#27272A", fontFamily: "JetBrains Mono", fontSize: 9, fontWeight: 700 };
 
 export default function Dashboard() {
   const [range, setRange] = useState({ key: "all", start: null, end: null });
@@ -27,6 +33,18 @@ export default function Dashboard() {
       setSummary(s); setSeries(ts); setBest(b); setRecent(all.slice(0, 5));
     }).catch(() => {});
   }, [range]);
+
+  // Gewinn (final) = revenue - cost_of_sold - global_expenses
+  const finalProfit = summary?.net_profit ?? 0;
+  const totalCost = (summary?.cost_of_sold ?? 0) + (summary?.global_expenses ?? 0);
+
+  // Build bar chart series with revenue, cost, profit per period (profit accounts for cost only, expenses are global)
+  const chartData = series.map((s) => ({
+    period: s.period,
+    Umsatz: s.revenue,
+    Kosten: s.cost,
+    Gewinn: s.profit,
+  }));
 
   return (
     <div data-testid="dashboard-page">
@@ -48,68 +66,55 @@ export default function Dashboard() {
       <div className="px-4 sm:px-6 md:px-10 py-6 sm:py-8 space-y-6">
         {/* KPI strip */}
         <div className="grid grid-cols-2 lg:grid-cols-6 gap-3">
-          <StatCard testid="kpi-revenue" label={t.dashboard.revenue} value={summary?.revenue ?? 0}
-            sublabel={`${summary?.sold_count ?? 0} ${t.dashboard.salesLabel}`} accent="#0055BF" />
-          <StatCard testid="kpi-profit" label={t.dashboard.profit} value={summary?.profit ?? 0}
-            sublabel={`${t.common.avg} ${fmt(summary?.avg_profit_per_sale ?? 0)} / Verkauf`} accent="#00963E" />
-          <StatCard testid="kpi-net-profit" label={t.dashboard.netProfit} value={summary?.net_profit ?? 0}
-            sublabel={`${t.dashboard.afterExpenses} (${fmt(summary?.global_expenses ?? 0)})`} accent="#E3000B" />
-          <StatCard testid="kpi-roi" label={t.dashboard.roi} raw={`${(summary?.roi ?? 0).toFixed(1)}%`}
-            sublabel="vs. Kosten" accent="#FFD500" />
-          <StatCard testid="kpi-stock-value" label={t.dashboard.stockValue} value={summary?.stock_value ?? 0}
-            sublabel={`${summary?.in_stock_count ?? 0} ${t.dashboard.inStock}`} accent="#09090B" />
-          <StatCard testid="kpi-gallery" label={t.common.gallery} raw={`${summary?.gallery_count ?? 0}`}
-            sublabel={t.dashboard.galleryCount} currency={false} accent="#71717A" />
+          <StatCard testid="kpi-revenue" label="Umsatz" value={summary?.revenue ?? 0}
+            sublabel={`${summary?.sold_count ?? 0} Verkäufe`} accent="#0055BF" />
+          <StatCard testid="kpi-cost" label="Kosten gesamt" value={totalCost}
+            sublabel={`Einkauf ${fmt(summary?.cost_of_sold ?? 0)} + Ausgaben ${fmt(summary?.global_expenses ?? 0)}`} accent="#71717A" />
+          <StatCard testid="kpi-profit" label="Gewinn" value={finalProfit}
+            sublabel={`Ø ${fmt((summary?.sold_count ?? 0) > 0 ? finalProfit / summary.sold_count : 0)} / Verkauf`}
+            accent={finalProfit >= 0 ? "#00963E" : "#E3000B"} />
+          <StatCard testid="kpi-roi" label="Rendite (ROI)" raw={`${(summary?.roi ?? 0).toFixed(1)}%`}
+            sublabel="vs. Einkaufskosten" accent="#FFD500" />
+          <StatCard testid="kpi-stock-value" label="Lagerwert" value={summary?.stock_value ?? 0}
+            sublabel={`${summary?.in_stock_count ?? 0} im Bestand`} accent="#E3000B" />
+          <StatCard testid="kpi-gallery" label="Galerie" raw={`${summary?.gallery_count ?? 0}`}
+            sublabel="Sammlerstücke" currency={false} accent="#09090B" />
         </div>
 
-        {/* Chart + Best sellers */}
+        {/* Bar Chart + Best sellers */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
           <div className="lg:col-span-2 border border-zinc-200 bg-white" data-testid="chart-revenue-profit">
             <div className="flex flex-wrap items-start justify-between gap-3 p-5 border-b border-zinc-100">
               <div>
-                <div className="font-mono-data text-[10px] uppercase tracking-[0.22em] text-zinc-500 mb-1.5">{t.dashboard.timeSeries}</div>
-                <h3 className="font-display text-xl uppercase tracking-tight">{t.dashboard.revAndProfit}</h3>
+                <div className="font-mono-data text-[10px] uppercase tracking-[0.22em] text-zinc-500 mb-1.5">Zeitverlauf</div>
+                <h3 className="font-display text-xl uppercase tracking-tight">Umsatz · Kosten · Gewinn</h3>
               </div>
-              <div className="flex items-end gap-5">
-                <div>
-                  <div className="font-mono-data text-[9px] uppercase tracking-[0.2em] text-zinc-500 mb-1 flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 bg-[#0055BF]"></span> {t.common.revenue}
-                  </div>
-                  <div className="font-mono-data text-base font-bold text-zinc-950">{fmt(summary?.revenue ?? 0)}</div>
-                </div>
-                <div>
-                  <div className="font-mono-data text-[9px] uppercase tracking-[0.2em] text-zinc-500 mb-1 flex items-center gap-1.5">
-                    <span className="w-2.5 h-2.5 bg-[#00963E]"></span> {t.common.profit}
-                  </div>
-                  <div className={`font-mono-data text-base font-bold ${(summary?.profit ?? 0) >= 0 ? "text-[#00963E]" : "text-[#E3000B]"}`}>{fmt(summary?.profit ?? 0)}</div>
-                </div>
+              <div className="flex items-end gap-5 flex-wrap">
+                <Legend color="#0055BF" label="Umsatz" value={fmt(summary?.revenue ?? 0)} />
+                <Legend color="#A1A1AA" label="Kosten" value={fmt(totalCost)} />
+                <Legend color="#00963E" label="Gewinn" value={fmt(finalProfit)} valueColor={finalProfit >= 0 ? "#00963E" : "#E3000B"} />
               </div>
             </div>
-            <div className="h-72 p-3">
-              {series.length === 0 ? (
-                <EmptyChart label={t.dashboard.noSalesChart} />
+            <div className="h-80 p-3">
+              {chartData.length === 0 ? (
+                <EmptyChart label="Keine Verkäufe im Zeitraum" />
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart data={series} margin={{ left: 8, right: 24, top: 28, bottom: 8 }}>
-                    <defs>
-                      <linearGradient id="dash-rev" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#0055BF" stopOpacity={0.18} />
-                        <stop offset="100%" stopColor="#0055BF" stopOpacity={0} />
-                      </linearGradient>
-                      <linearGradient id="dash-pro" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#00963E" stopOpacity={0.14} />
-                        <stop offset="100%" stopColor="#00963E" stopOpacity={0} />
-                      </linearGradient>
-                    </defs>
+                  <BarChart data={chartData} margin={{ left: 8, right: 20, top: 28, bottom: 8 }} barGap={4}>
                     <CartesianGrid stroke="#f4f4f5" vertical={false} strokeDasharray="2 2" />
                     <XAxis dataKey="period" tickLine={false} axisLine={{ stroke: "#e4e4e7" }} tick={{ fontSize: 11 }} />
                     <YAxis tickLine={false} axisLine={false} tickFormatter={(v) => `€${v}`} tick={{ fontSize: 11 }} width={50} />
-                    <Tooltip contentStyle={{ border: "1px solid #09090B", borderRadius: 0, fontFamily: "JetBrains Mono", fontSize: 12, padding: "8px 12px" }} labelStyle={{ color: "#71717A", fontWeight: 700, fontSize: 10, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 4 }} formatter={(v, name) => [fmt(v), name]} />
-                    <Area type="monotone" dataKey="revenue" stroke="#0055BF" strokeWidth={1.5} fill="url(#dash-rev)" name={t.common.revenue} dot={{ r: 3, fill: "#0055BF", stroke: "white", strokeWidth: 1.5 }} activeDot={{ r: 5 }}>
-                      <LabelList dataKey="revenue" position="top" formatter={(v) => `€${v}`} style={{ fill: "#27272A", fontFamily: "JetBrains Mono", fontSize: 10, fontWeight: 700 }} />
-                    </Area>
-                    <Area type="monotone" dataKey="profit" stroke="#00963E" strokeWidth={1.5} fill="url(#dash-pro)" name={t.common.profit} dot={{ r: 3, fill: "#00963E", stroke: "white", strokeWidth: 1.5 }} activeDot={{ r: 5 }} />
-                  </ComposedChart>
+                    <Tooltip contentStyle={tooltipStyle} labelStyle={tooltipLabel} formatter={(v, n) => [fmt(v), n]} cursor={{ fill: "rgba(9,9,11,0.04)" }} />
+                    <Bar dataKey="Umsatz" fill="#0055BF" maxBarSize={48} radius={[1, 1, 0, 0]}>
+                      <LabelList dataKey="Umsatz" position="top" formatter={(v) => `€${v}`} style={labelStyle} />
+                    </Bar>
+                    <Bar dataKey="Kosten" fill="#A1A1AA" maxBarSize={48} radius={[1, 1, 0, 0]} />
+                    <Bar dataKey="Gewinn" maxBarSize={48} radius={[1, 1, 0, 0]}>
+                      {chartData.map((d, i) => (
+                        <Cell key={i} fill={d.Gewinn >= 0 ? "#00963E" : "#E3000B"} />
+                      ))}
+                    </Bar>
+                  </BarChart>
                 </ResponsiveContainer>
               )}
             </div>
@@ -189,6 +194,17 @@ export default function Dashboard() {
           )}
         </div>
       </div>
+    </div>
+  );
+}
+
+function Legend({ color, label, value, valueColor }) {
+  return (
+    <div>
+      <div className="font-mono-data text-[9px] uppercase tracking-[0.2em] text-zinc-500 mb-1 flex items-center gap-1.5">
+        <span className="w-2.5 h-2.5" style={{ background: color }}></span> {label}
+      </div>
+      <div className="font-mono-data text-base font-bold" style={{ color: valueColor || "#09090B" }}>{value}</div>
     </div>
   );
 }

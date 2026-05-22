@@ -1,17 +1,38 @@
-import React, { useState } from "react";
+import React, { useState, useEffect, useRef } from "react";
 import { Calendar as CalendarIcon, ChevronDown } from "lucide-react";
 import { refreshPresets, formatDateDE } from "@/lib/range";
 import { t } from "@/lib/i18n";
 
-/**
- * range: { key: 'today'|'d7'|'d30'|'d90'|'all'|'custom', start: string|null, end: string|null }
- */
 export default function RangeFilter({ range, onChange, testid = "range-filter" }) {
   const [open, setOpen] = useState(false);
   const [customStart, setCustomStart] = useState(range?.start || "");
   const [customEnd, setCustomEnd] = useState(range?.end || "");
+  const [coords, setCoords] = useState({ top: 0, left: 0, width: 280 });
+  const btnRef = useRef(null);
 
   const presets = refreshPresets();
+
+  useEffect(() => {
+    if (!open) return;
+    const update = () => {
+      if (!btnRef.current) return;
+      const r = btnRef.current.getBoundingClientRect();
+      const vw = window.innerWidth;
+      const panelWidth = Math.min(300, vw - 16);
+      // align right edge of panel with right edge of button, but not past viewport
+      let left = r.right - panelWidth;
+      if (left < 8) left = 8;
+      if (left + panelWidth > vw - 8) left = vw - panelWidth - 8;
+      setCoords({ top: r.bottom + 6, left, width: panelWidth });
+    };
+    update();
+    window.addEventListener("resize", update);
+    window.addEventListener("scroll", update, true);
+    return () => {
+      window.removeEventListener("resize", update);
+      window.removeEventListener("scroll", update, true);
+    };
+  }, [open]);
 
   const apply = (key) => {
     if (key === "custom") {
@@ -31,8 +52,9 @@ export default function RangeFilter({ range, onChange, testid = "range-filter" }
   };
 
   return (
-    <div className="relative" data-testid={testid}>
+    <div data-testid={testid}>
       <button
+        ref={btnRef}
         onClick={() => setOpen((o) => !o)}
         data-testid={`${testid}-trigger`}
         className="flex items-center gap-2 border border-zinc-200 bg-white px-3 py-2 hover:border-zinc-950 transition-colors min-w-[180px]"
@@ -48,7 +70,11 @@ export default function RangeFilter({ range, onChange, testid = "range-filter" }
       {open && (
         <>
           <div className="fixed inset-0 z-40" onClick={() => setOpen(false)} />
-          <div className="absolute right-0 top-full mt-1 w-[min(290px,calc(100vw-32px))] max-w-[calc(100vw-32px)] bg-white border border-zinc-950 z-50 shadow-xl" data-testid={`${testid}-panel`}>
+          <div
+            className="fixed bg-white border border-zinc-950 z-50 shadow-xl"
+            style={{ top: coords.top, left: coords.left, width: coords.width }}
+            data-testid={`${testid}-panel`}
+          >
             <div className="p-2 grid grid-cols-2 gap-1">
               {["today", "d7", "d30", "d90", "all"].map((k) => (
                 <button

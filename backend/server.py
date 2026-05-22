@@ -535,7 +535,7 @@ async def analytics_timeseries(start_date: Optional[str] = None, end_date: Optio
     fmt = "%Y-%m-%d" if granularity == "day" else "%Y-%m"
     by_period: dict = defaultdict(lambda: {"revenue": 0.0, "profit": 0.0, "cost": 0.0, "count": 0})
     for d in docs:
-        sale_date = d.get("sale_date")
+        sale_date = d.get("sale_date") or (d.get("updated_at") or "")[:10]
         if not sale_date:
             continue
         try:
