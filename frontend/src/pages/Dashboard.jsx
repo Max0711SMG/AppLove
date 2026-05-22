@@ -7,7 +7,7 @@ import StatusBadge from "@/components/StatusBadge";
 import { getSummary, getTimeseries, getBestSellers, listMinifigures } from "@/lib/api";
 import { t } from "@/lib/i18n";
 import {
-  ResponsiveContainer, LineChart, Line, XAxis, YAxis, Tooltip, CartesianGrid, Area, AreaChart, ComposedChart,
+  ResponsiveContainer, XAxis, YAxis, Tooltip, CartesianGrid, Area, ComposedChart,
 } from "recharts";
 
 export default function Dashboard() {
@@ -89,44 +89,54 @@ export default function Dashboard() {
         {/* Chart + best sellers */}
         <div className="grid grid-cols-1 lg:grid-cols-3 gap-3">
           <div className="lg:col-span-2 border border-zinc-200 bg-white" data-testid="chart-revenue-profit">
-            <div className="flex items-center justify-between p-6 border-b border-zinc-100">
+            <div className="flex flex-wrap items-start justify-between gap-3 p-6 border-b border-zinc-100">
               <div>
                 <div className="font-mono-data text-[10px] uppercase tracking-[0.22em] text-zinc-500 mb-1.5">
                   {t.dashboard.timeSeries}
                 </div>
                 <h3 className="font-display text-2xl uppercase tracking-tight">{t.dashboard.revAndProfit}</h3>
               </div>
-              <div className="flex items-center gap-4 text-[11px] font-mono-data text-zinc-600 uppercase tracking-wider">
-                <span className="flex items-center gap-1.5"><span className="w-3 h-1 bg-[#0055BF]"></span> {t.common.revenue}</span>
-                <span className="flex items-center gap-1.5"><span className="w-3 h-1 bg-[#00963E]"></span> {t.common.profit}</span>
+              <div className="flex items-end gap-6">
+                <div>
+                  <div className="font-mono-data text-[9px] uppercase tracking-[0.2em] text-zinc-500 mb-1 flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 bg-[#0055BF]"></span> {t.common.revenue}
+                  </div>
+                  <div className="font-mono-data text-lg font-bold text-zinc-950">{fmt(summary?.revenue ?? 0)}</div>
+                </div>
+                <div>
+                  <div className="font-mono-data text-[9px] uppercase tracking-[0.2em] text-zinc-500 mb-1 flex items-center gap-1.5">
+                    <span className="w-2.5 h-2.5 bg-[#00963E]"></span> {t.common.profit}
+                  </div>
+                  <div className={`font-mono-data text-lg font-bold ${(summary?.profit ?? 0) >= 0 ? "text-[#00963E]" : "text-[#E3000B]"}`}>{fmt(summary?.profit ?? 0)}</div>
+                </div>
               </div>
             </div>
-            <div className="h-72 p-4 pl-2">
+            <div className="h-80 p-4 pl-2">
               {series.length === 0 ? (
                 <EmptyChart label={t.dashboard.noSalesChart} />
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
-                  <ComposedChart data={series} margin={{ left: 4, right: 16, top: 12, bottom: 8 }}>
+                  <ComposedChart data={series} margin={{ left: 8, right: 24, top: 24, bottom: 8 }}>
                     <defs>
                       <linearGradient id="rev" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#0055BF" stopOpacity={0.2} />
+                        <stop offset="0%" stopColor="#0055BF" stopOpacity={0.22} />
                         <stop offset="100%" stopColor="#0055BF" stopOpacity={0} />
                       </linearGradient>
                       <linearGradient id="pro" x1="0" y1="0" x2="0" y2="1">
-                        <stop offset="0%" stopColor="#00963E" stopOpacity={0.15} />
+                        <stop offset="0%" stopColor="#00963E" stopOpacity={0.18} />
                         <stop offset="100%" stopColor="#00963E" stopOpacity={0} />
                       </linearGradient>
                     </defs>
                     <CartesianGrid stroke="#f4f4f5" vertical={false} />
-                    <XAxis dataKey="month" tickLine={false} axisLine={{ stroke: "#e4e4e7" }} />
-                    <YAxis tickLine={false} axisLine={false} tickFormatter={(v) => `€${v}`} />
+                    <XAxis dataKey="month" tickLine={false} axisLine={{ stroke: "#e4e4e7" }} tick={{ fontSize: 11 }} />
+                    <YAxis tickLine={false} axisLine={false} tickFormatter={(v) => `€${v}`} tick={{ fontSize: 11 }} width={56} />
                     <Tooltip
-                      contentStyle={{ border: "1px solid #09090B", borderRadius: 0, fontFamily: "JetBrains Mono", fontSize: 12 }}
-                      formatter={(v) => fmt(v)}
+                      contentStyle={{ border: "1px solid #09090B", borderRadius: 0, fontFamily: "JetBrains Mono", fontSize: 12, padding: "8px 12px" }}
+                      labelStyle={{ color: "#71717A", fontWeight: 700, fontSize: 10, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 4 }}
+                      formatter={(v, name) => [fmt(v), name]}
                     />
-                    <Area type="linear" dataKey="revenue" stroke="#0055BF" strokeWidth={2} fill="url(#rev)" name={t.common.revenue} />
-                    <Area type="linear" dataKey="profit" stroke="#00963E" strokeWidth={2} fill="url(#pro)" name={t.common.profit} />
-                    <Line type="linear" dataKey="profit" stroke="#00963E" strokeWidth={0} dot={{ r: 4, fill: "#00963E", stroke: "white", strokeWidth: 2 }} />
+                    <Area type="linear" dataKey="revenue" stroke="#0055BF" strokeWidth={2.5} fill="url(#rev)" name={t.common.revenue} dot={{ r: 4, fill: "#0055BF", stroke: "white", strokeWidth: 2 }} activeDot={{ r: 6 }} />
+                    <Area type="linear" dataKey="profit" stroke="#00963E" strokeWidth={2.5} fill="url(#pro)" name={t.common.profit} dot={{ r: 4, fill: "#00963E", stroke: "white", strokeWidth: 2 }} activeDot={{ r: 6 }} />
                   </ComposedChart>
                 </ResponsiveContainer>
               )}

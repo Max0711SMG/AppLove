@@ -3,6 +3,7 @@ import { Link, useParams, useNavigate } from "react-router-dom";
 import { ArrowLeft, Edit3, Trash2, ImageOff } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import StatusBadge from "@/components/StatusBadge";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import { getMinifigure, deleteMinifigure, fileUrl } from "@/lib/api";
 import { fmt } from "@/components/StatCard";
 import { t } from "@/lib/i18n";
@@ -13,6 +14,7 @@ export default function MinifigureDetail() {
   const navigate = useNavigate();
   const [m, setM] = useState(null);
   const [active, setActive] = useState(0);
+  const [confirmOpen, setConfirmOpen] = useState(false);
 
   useEffect(() => {
     getMinifigure(id).then(setM).catch(() => navigate("/inventory"));
@@ -21,10 +23,13 @@ export default function MinifigureDetail() {
   if (!m) return <div className="p-10 text-sm text-zinc-500">{t.common.loading}</div>;
 
   const handleDelete = async () => {
-    if (!window.confirm(t.common.confirm)) return;
-    await deleteMinifigure(id);
-    toast.success(t.common.deleted);
-    navigate("/inventory");
+    try {
+      await deleteMinifigure(id);
+      toast.success(`${m.name} ${t.common.deleted.toLowerCase()}`);
+      navigate("/inventory");
+    } catch {
+      toast.error(t.common.deleteFailed);
+    }
   };
 
   return (
@@ -41,7 +46,7 @@ export default function MinifigureDetail() {
             <Link to={`/inventory/${id}/edit`} className="flex-1 sm:flex-none border border-zinc-200 text-zinc-900 px-3 sm:px-4 py-2.5 text-xs font-bold uppercase tracking-wider hover:border-zinc-950 transition-colors flex items-center justify-center gap-2">
               <Edit3 className="w-3.5 h-3.5" /> {t.common.edit}
             </Link>
-            <button onClick={handleDelete} className="flex-1 sm:flex-none bg-[#E3000B] text-white px-3 sm:px-4 py-2.5 text-xs font-bold uppercase tracking-wider hover:bg-red-800 transition-colors flex items-center justify-center gap-2">
+            <button onClick={() => setConfirmOpen(true)} data-testid="detail-delete-btn" className="flex-1 sm:flex-none bg-[#E3000B] text-white px-3 sm:px-4 py-2.5 text-xs font-bold uppercase tracking-wider hover:bg-red-800 transition-colors flex items-center justify-center gap-2">
               <Trash2 className="w-3.5 h-3.5" /> <span className="hidden sm:inline">{t.common.delete}</span>
             </button>
           </div>
@@ -125,6 +130,16 @@ export default function MinifigureDetail() {
           )}
         </div>
       </div>
+
+      <ConfirmDialog
+        open={confirmOpen}
+        onOpenChange={setConfirmOpen}
+        title="Figur löschen?"
+        description={`"${m.name}" (${m.sku}) wird unwiderruflich entfernt.`}
+        confirmLabel="Endgültig löschen"
+        onConfirm={handleDelete}
+        testid="detail-delete-dialog"
+      />
     </div>
   );
 }

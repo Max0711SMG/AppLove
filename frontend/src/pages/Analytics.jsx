@@ -5,10 +5,14 @@ import { fmt } from "@/components/StatCard";
 import { t } from "@/lib/i18n";
 import {
   ResponsiveContainer, BarChart, Bar, XAxis, YAxis, Tooltip, CartesianGrid,
-  PieChart, Pie, Cell, Legend, ComposedChart, Area, Line,
+  PieChart, Pie, Cell, Legend, ComposedChart, Area, Line, LabelList,
 } from "recharts";
 
 const COLORS = ["#09090B", "#E3000B", "#0055BF", "#FFD500", "#00963E", "#71717A", "#A1A1AA"];
+
+const labelStyle = { fill: "#27272A", fontFamily: "JetBrains Mono", fontSize: 10, fontWeight: 700 };
+const tooltipStyle = { border: "1px solid #09090B", borderRadius: 0, fontFamily: "JetBrains Mono", fontSize: 12, padding: "8px 12px" };
+const tooltipLabel = { color: "#71717A", fontWeight: 700, fontSize: 10, textTransform: "uppercase", letterSpacing: "0.1em", marginBottom: 4 };
 
 export default function Analytics() {
   const [series, setSeries] = useState([]);
@@ -61,22 +65,24 @@ export default function Analytics() {
           {series.length === 0 ? (
             <EmptyChart />
           ) : (
-            <ResponsiveContainer width="100%" height={320}>
-              <ComposedChart data={series} margin={{ left: 4, right: 16, top: 12, bottom: 8 }}>
+            <ResponsiveContainer width="100%" height={360}>
+              <ComposedChart data={series} margin={{ left: 8, right: 24, top: 28, bottom: 8 }}>
                 <defs>
                   <linearGradient id="a-rev" x1="0" y1="0" x2="0" y2="1">
-                    <stop offset="0%" stopColor="#0055BF" stopOpacity={0.25} />
+                    <stop offset="0%" stopColor="#0055BF" stopOpacity={0.28} />
                     <stop offset="100%" stopColor="#0055BF" stopOpacity={0} />
                   </linearGradient>
                 </defs>
                 <CartesianGrid stroke="#f4f4f5" vertical={false} />
-                <XAxis dataKey="month" tickLine={false} axisLine={{ stroke: "#e4e4e7" }} />
-                <YAxis tickLine={false} axisLine={false} tickFormatter={(v) => `€${v}`} />
-                <Tooltip contentStyle={{ border: "1px solid #09090B", borderRadius: 0, fontFamily: "JetBrains Mono", fontSize: 12 }} formatter={(v) => fmt(v)} />
-                <Legend wrapperStyle={{ fontFamily: "JetBrains Mono", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.1em" }} />
+                <XAxis dataKey="month" tickLine={false} axisLine={{ stroke: "#e4e4e7" }} tick={{ fontSize: 11 }} />
+                <YAxis tickLine={false} axisLine={false} tickFormatter={(v) => `€${v}`} tick={{ fontSize: 11 }} width={60} />
+                <Tooltip contentStyle={tooltipStyle} labelStyle={tooltipLabel} formatter={(v, name) => [fmt(v), name]} />
+                <Legend wrapperStyle={{ fontFamily: "JetBrains Mono", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.1em", paddingTop: 8 }} />
                 <Bar dataKey="cost" fill="#E4E4E7" name={t.common.cost} />
-                <Area type="linear" dataKey="revenue" stroke="#0055BF" strokeWidth={2} fill="url(#a-rev)" name={t.analytics.revenue} />
-                <Line type="linear" dataKey="profit" stroke="#00963E" strokeWidth={2.5} dot={{ r: 4, fill: "#00963E", stroke: "white", strokeWidth: 2 }} name={t.analytics.profit} />
+                <Area type="linear" dataKey="revenue" stroke="#0055BF" strokeWidth={2.5} fill="url(#a-rev)" name={t.analytics.revenue} dot={{ r: 4, fill: "#0055BF", stroke: "white", strokeWidth: 2 }}>
+                  <LabelList dataKey="revenue" position="top" formatter={(v) => `€${v}`} style={labelStyle} />
+                </Area>
+                <Line type="linear" dataKey="profit" stroke="#00963E" strokeWidth={2.5} dot={{ r: 5, fill: "#00963E", stroke: "white", strokeWidth: 2 }} name={t.analytics.profit} />
               </ComposedChart>
             </ResponsiveContainer>
           )}
@@ -87,16 +93,17 @@ export default function Analytics() {
             {byTheme.length === 0 ? (
               <EmptyChart />
             ) : (
-              <ResponsiveContainer width="100%" height={320}>
-                <BarChart data={byTheme.slice(0, 8)} layout="vertical" margin={{ left: 4, right: 16, top: 12, bottom: 8 }}>
+              <ResponsiveContainer width="100%" height={Math.max(240, byTheme.slice(0, 8).length * 44 + 60)}>
+                <BarChart data={byTheme.slice(0, 8)} layout="vertical" margin={{ left: 4, right: 56, top: 12, bottom: 8 }}>
                   <CartesianGrid stroke="#f4f4f5" horizontal={false} />
-                  <XAxis type="number" tickLine={false} axisLine={false} tickFormatter={(v) => `€${v}`} />
-                  <YAxis type="category" dataKey="theme" tickLine={false} axisLine={false} width={110} />
-                  <Tooltip contentStyle={{ border: "1px solid #09090B", borderRadius: 0, fontFamily: "JetBrains Mono", fontSize: 12 }} formatter={(v) => fmt(v)} />
-                  <Bar dataKey="profit" fill="#00963E" radius={0} name={t.analytics.profit}>
+                  <XAxis type="number" tickLine={false} axisLine={false} tickFormatter={(v) => `€${v}`} tick={{ fontSize: 11 }} />
+                  <YAxis type="category" dataKey="theme" tickLine={false} axisLine={false} width={110} tick={{ fontSize: 11 }} />
+                  <Tooltip contentStyle={tooltipStyle} labelStyle={tooltipLabel} formatter={(v, name, item) => [`${fmt(v)} · ${item.payload.count} St.`, name]} />
+                  <Bar dataKey="profit" radius={0} name={t.analytics.profit}>
                     {byTheme.slice(0, 8).map((entry, i) => (
                       <Cell key={i} fill={entry.profit >= 0 ? "#00963E" : "#E3000B"} />
                     ))}
+                    <LabelList dataKey="profit" position="right" formatter={(v) => fmt(v)} style={labelStyle} />
                   </Bar>
                 </BarChart>
               </ResponsiveContainer>
@@ -107,15 +114,35 @@ export default function Analytics() {
             {byPlatform.length === 0 ? (
               <EmptyChart />
             ) : (
-              <ResponsiveContainer width="100%" height={320}>
-                <PieChart>
-                  <Pie data={byPlatform} dataKey="revenue" nameKey="platform" outerRadius={110} innerRadius={55} paddingAngle={2}>
-                    {byPlatform.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
-                  </Pie>
-                  <Tooltip contentStyle={{ border: "1px solid #09090B", borderRadius: 0, fontFamily: "JetBrains Mono", fontSize: 12 }} formatter={(v) => fmt(v)} />
-                  <Legend wrapperStyle={{ fontFamily: "JetBrains Mono", fontSize: 11, textTransform: "uppercase", letterSpacing: "0.1em" }} />
-                </PieChart>
-              </ResponsiveContainer>
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-center">
+                <ResponsiveContainer width="100%" height={260}>
+                  <PieChart>
+                    <Pie data={byPlatform} dataKey="revenue" nameKey="platform" outerRadius={110} innerRadius={60} paddingAngle={2} stroke="white" strokeWidth={2}>
+                      {byPlatform.map((_, i) => <Cell key={i} fill={COLORS[i % COLORS.length]} />)}
+                    </Pie>
+                    <Tooltip contentStyle={tooltipStyle} labelStyle={tooltipLabel} formatter={(v) => fmt(v)} />
+                  </PieChart>
+                </ResponsiveContainer>
+                <div className="space-y-2 px-2">
+                  {byPlatform.map((p, i) => {
+                    const totalRev = byPlatform.reduce((s, x) => s + x.revenue, 0) || 1;
+                    const pct = (p.revenue / totalRev * 100).toFixed(1);
+                    return (
+                      <div key={p.platform} className="flex items-center gap-3 py-1.5 border-b border-zinc-100 last:border-0">
+                        <span className="w-3 h-3 shrink-0" style={{ background: COLORS[i % COLORS.length] }}></span>
+                        <div className="flex-1 min-w-0">
+                          <div className="text-xs font-bold uppercase tracking-wider text-zinc-900 truncate">{p.platform}</div>
+                          <div className="font-mono-data text-[10px] text-zinc-500">{p.count} {p.count === 1 ? "Verkauf" : "Verkäufe"}</div>
+                        </div>
+                        <div className="text-right shrink-0">
+                          <div className="font-mono-data text-sm font-bold">{fmt(p.revenue)}</div>
+                          <div className="font-mono-data text-[10px] text-zinc-500">{pct}%</div>
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
             )}
           </ChartCard>
         </div>

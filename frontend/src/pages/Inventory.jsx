@@ -3,6 +3,7 @@ import { Link } from "react-router-dom";
 import { Plus, Search, Filter, ImageOff, ArrowUp, ArrowDown } from "lucide-react";
 import PageHeader from "@/components/PageHeader";
 import StatusBadge from "@/components/StatusBadge";
+import ConfirmDialog from "@/components/ConfirmDialog";
 import { listMinifigures, fileUrl, deleteMinifigure } from "@/lib/api";
 import { fmt } from "@/components/StatCard";
 import { t } from "@/lib/i18n";
@@ -13,6 +14,7 @@ export default function Inventory() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState("all");
   const [theme, setTheme] = useState("all");
+  const [deleteTarget, setDeleteTarget] = useState(null);
 
   const fetchAll = () => {
     const params = {};
@@ -30,11 +32,12 @@ export default function Inventory() {
 
   const themes = useMemo(() => Array.from(new Set(items.map((i) => i.theme).filter(Boolean))).sort(), [items]);
 
-  const onDelete = async (id) => {
-    if (!window.confirm(t.common.confirm)) return;
+  const confirmDelete = async () => {
+    if (!deleteTarget) return;
     try {
-      await deleteMinifigure(id);
-      toast.success(t.common.deleted);
+      await deleteMinifigure(deleteTarget.id);
+      toast.success(`${deleteTarget.name} ${t.common.deleted.toLowerCase()}`);
+      setDeleteTarget(null);
       fetchAll();
     } catch {
       toast.error(t.common.deleteFailed);
@@ -105,10 +108,20 @@ export default function Inventory() {
           </div>
         ) : (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-3" data-testid="inventory-grid">
-            {items.map((m) => <FigureCard key={m.id} m={m} onDelete={onDelete} />)}
+            {items.map((m) => <FigureCard key={m.id} m={m} onDelete={() => setDeleteTarget(m)} />)}
           </div>
         )}
       </div>
+
+      <ConfirmDialog
+        open={!!deleteTarget}
+        onOpenChange={(o) => !o && setDeleteTarget(null)}
+        title="Figur löschen?"
+        description={deleteTarget ? `"${deleteTarget.name}" (${deleteTarget.sku}) wird unwiderruflich entfernt.` : ""}
+        confirmLabel="Endgültig löschen"
+        onConfirm={confirmDelete}
+        testid="inventory-delete-dialog"
+      />
     </div>
   );
 }
@@ -184,7 +197,7 @@ function FigureCard({ m, onDelete }) {
           <Link to={`/inventory/${m.id}/edit`} data-testid={`edit-${m.id}`} className="flex-1 border border-zinc-200 text-zinc-900 text-[10px] font-bold uppercase tracking-wider py-1.5 text-center hover:border-zinc-950 transition-colors">
             {t.common.edit}
           </Link>
-          <button onClick={() => onDelete(m.id)} data-testid={`delete-${m.id}`} className="border border-zinc-200 text-[#E3000B] text-[10px] font-bold uppercase tracking-wider py-1.5 px-3 hover:border-[#E3000B] transition-colors">
+          <button onClick={() => onDelete(m.id)} data-testid={`delete-${m.id}`} className="border border-zinc-200 text-[#E3000B] text-[10px] font-bold uppercase tracking-wider py-1.5 px-3 hover:border-[#E3000B] hover:bg-red-50 transition-colors">
             {t.common.delete}
           </button>
         </div>
