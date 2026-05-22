@@ -9,73 +9,69 @@
 - **Language**: 100% German (de-DE).
 - **Currency**: EUR (€).
 - **Auth**: None — single-user app.
-- **Design**: Swiss/Industrial High-Contrast — Cabinet Grotesk + Satoshi + JetBrains Mono. Lego primary accents (red/blue/yellow/green) as semantic markers.
 
-## User Personas
-- Solo reseller managing a personal Lego minifigure flipping business across eBay/Kleinanzeigen/BrickLink/etc.
+## Core Cashflow Model (verified 2026-05-22)
+- **Sammlungspreis** bleibt PAUSCHAL — wird NICHT auf Figuren aufgeteilt.
+- **Figur (Standalone)**: hat eigenen `purchase_price` + `extras`.
+- **Figur (aus Sammlung)**: `purchase_price = 0`, da im Sammlungspreis enthalten.
+- **`estimated_value`**: Geschätzter Marktwert pro Figur — Quelle für den Bestandswert.
+- **Cashflow-Gewinn** = Σ Verkäufe − Σ Sammlungen − Σ Standalone-Käufe − Σ Extras − Σ globale Ausgaben.
+- **Bestandswert** = Σ über in_stock Figuren von max(estimated_value, sale_price als Wunschpreis, purchase_price für Standalone).
 
-## Core Requirements
-- Track every minifigure: serial_number, name, theme, condition, purchase, sale, extras, photos, notes, status (in_stock / sold / gallery).
-- Track collections/lots as separate purchases with own purchase_price.
-- Track general (global) expenses.
-- **Cashflow Profit Logic** (P0, verified 2026-05-22):
-  `Gewinn = Σ Verkäufe − Σ Collection-Käufe − Σ Einzelfigur-Käufe (ohne Collection) − Σ Extras − Σ globale Ausgaben`
-  Scenario verified: 100€ Collection + 10€ Ausgaben + 120€ Verkauf → **+10€ Gewinn** ✓
-- Dashboard with KPIs and time-series chart (Cashflow per period).
-- Detailed analytics: revenue/profit over time, by platform, best sellers.
-- Searchable, filterable inventory grid.
-- Sales ledger.
-- Image upload (multi) per minifigure.
-- PDF/PNG report exports.
-- Date-range filter (1d/7d/30d/All/Custom) on dashboard & analytics.
-- Mobile / iPad / Desktop responsive.
+## Datenmodell
+- `minifigures`: serial_number, name, theme, condition, purchase_price, purchase_date, purchase_platform, **estimated_value**, sale_price, sale_date, sale_platform, status (in_stock|sold|gallery), notes, images[], extras[{label, amount}], collection_id, is_draft.
+- `collections`: name, description, image, purchase_price, purchase_date, purchase_platform.
+- `expenses`: description, amount, date.
 
 ## What's been implemented
-### 2026-05-22 — Cashflow Refactor (latest)
-- ✅ `/api/analytics/summary` rewritten to true Cashflow logic with fields: `revenue`, `collection_costs`, `standalone_costs`, `extras_costs`, `global_expenses`, `total_outflow`, `cashflow_profit`, `stock_value`, `roi`.
-- ✅ `/api/analytics/timeseries` aggregates revenue (sale_date) + all cost components (purchase_date, expense date) per period. Profit per period = revenue − cost.
-- ✅ `eff_date()` helper: falls back to `created_at` when `purchase_date` / `sale_date` is empty, so legacy data still appears in charts.
-- ✅ Dashboard KPI "Gewinn (Cashflow)" replaces brutto/netto.
-- ✅ Analytics page KPIs updated to Cashflow-Gewinn + total_outflow.
-- ✅ Reports page updated to show Cashflow-Gewinn instead of Brutto/Netto split.
-- ✅ Chart bars made thinner (maxBarSize 48/56 → 18/20, barCategoryGap 35%).
-- ✅ Backend tests rewritten — 26/26 pytest pass including user scenario.
+### 2026-05-22 — Cashflow ohne Anteile + Bestand-Refresh (latest)
+- ✅ Sammlung-Anteilslogik komplett entfernt — Sammlungspreis bleibt 100% bei der Sammlung.
+- ✅ Neues Feld `estimated_value` im Formular (Sektion "Bestandswert-Schätzung").
+- ✅ Bestandswert mit Fallback-Logik: `estimated_value > sale_price (Wunschpreis) > purchase_price (Standalone)`.
+- ✅ Inventory-KPIs (Im Bestand, Bestandswert, Verkauft, Galerie) refreshen bei jedem Fetch.
+- ✅ Sales-Tab zeigt nur noch Verkaufspreis (kein irreführender per-Figur-Profit für Collection-Figuren).
+- ✅ Sales-KPIs aus Summary: Anzahl · Umsatz · Ausgaben (alle) · Cashflow-Gewinn · Bestandswert.
+- ✅ Best-Sellers sortiert nach Revenue (nicht Profit), `profit=null` für Collection-Figuren.
+- ✅ Inventory-Zeilen zeigen "Sammlung: inkl." statt allokierter Kosten.
+- ✅ Backend-Tests: 34/34 grün.
 
-### Earlier (2026-05-21 ←)
+### 2026-05-21 ←
 - ✅ Backend CRUD: `/api/minifigures`, `/api/collections`, `/api/expenses`.
 - ✅ Image upload via Emergent Object Storage.
-- ✅ Extra-expenses model (`extras: [{label, amount}]`).
-- ✅ Dashboard, Inventory, MinifigureForm, MinifigureDetail, Sales, Analytics, Collections, Expenses, Reports, Drafts, Gallery pages.
+- ✅ Extra-expenses model.
+- ✅ Dashboard, Inventory, Form, Detail, Sales, Analytics, Collections, Expenses, Reports, Drafts, Gallery pages.
 - ✅ German UI translation (i18n.js).
-- ✅ Responsive layout — mobile top bar + slide-in drawer; 2-col KPI on iPhone, 5/6-col on desktop.
-- ✅ Swiss/Industrial design with red accent stripes.
-- ✅ Date-range filtering (1d/7d/30d/All/Custom).
+- ✅ Responsive layout.
+- ✅ Swiss/Industrial design.
+- ✅ Date-range filtering.
 - ✅ PDF & PNG export of Reports.
-- ✅ ConfirmDialog for delete actions.
+- ✅ ConfirmDialog for delete.
 - ✅ Draft / Gallery status tracking.
 
 ## Prioritized Backlog
 ### P1
 - Vergleichs-Modus (this month vs last month) KPI-Delta.
 - CSV import/export of inventory & sales.
-- Multiple photos per figure + lightbox in detail view.
+- Multiple photos per figure + lightbox.
 ### P2
 - Dark/Light mode toggle.
 - Automated monthly reports via email (Resend).
 - Bulk-edit (mark multiple as sold).
-- Cashflow line chart (separate from bar chart).
+- Cashflow line chart.
 ### P3
 - BrickLink market price suggestion.
-- Free-form tags/categories per figure.
+- Free-form tags/categories.
 - Reminders for unsold figures > 90 days.
 - Multi-user / cloud sync.
 
-## Open Minor Backend Items (from iteration_4)
-- Legacy field `cost_of_sold` kept for back-compat; can deprecate.
+## Minor Backend Cleanups (non-blocking)
+- Legacy field `cost_of_sold` still in response (now only counts standalone sold figs).
 - `standalone_costs`/`extras_costs` return int 0 instead of float 0.0 when no data (cosmetic).
+- `best-sellers` non-deterministic when sale_price ties (add secondary sort key).
+- min_price filter inconsistent for collection figures (always pass since purchase_price=0).
 
 ## Health Check
-- ✅ Cashflow math verified (backend tests 26/26 pass).
-- ✅ Frontend KPIs & charts display Cashflow correctly.
-- ✅ Chart bars thinner.
-- 🟢 No mocked APIs. Single-user, no auth.
+- ✅ Cashflow math verified (34/34 backend tests).
+- ✅ Bestandswert refresht bei jedem Mount + nach jeder CRUD-Aktion in Inventory.
+- ✅ Sammlungspreis bleibt pauschal, keine Aufteilung auf Figuren.
+- 🟢 No mocked APIs.
