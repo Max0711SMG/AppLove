@@ -1,52 +1,32 @@
-import { useEffect } from "react";
+import React from "react";
 import "@/App.css";
 import { BrowserRouter, Routes, Route } from "react-router-dom";
-import axios from "axios";
-
-const BACKEND_URL = process.env.REACT_APP_BACKEND_URL;
-const API = `${BACKEND_URL}/api`;
-
-const Home = () => {
-  const helloWorldApi = async () => {
-    try {
-      const response = await axios.get(`${API}/`);
-      console.log(response.data.message);
-    } catch (e) {
-      console.error(e, `errored out requesting / api`);
-    }
-  };
-
-  useEffect(() => {
-    helloWorldApi();
-  }, []);
-
-  return (
-    <div>
-      <header className="App-header">
-        <a
-          className="App-link"
-          href="https://emergent.sh"
-          target="_blank"
-          rel="noopener noreferrer"
-        >
-          <img src="https://avatars.githubusercontent.com/in/1201222?s=120&u=2686cf91179bbafbc7a71bfbc43004cf9ae1acea&v=4" />
-        </a>
-        <p className="mt-5">Building something incredible ~!</p>
-      </header>
-    </div>
-  );
-};
+import { Toaster } from "sonner";
+import Layout from "@/components/Layout";
+import Dashboard from "@/pages/Dashboard";
+import Inventory from "@/pages/Inventory";
+import MinifigureForm from "@/pages/MinifigureForm";
+import MinifigureDetail from "@/pages/MinifigureDetail";
+import Sales from "@/pages/Sales";
+import Analytics from "@/pages/Analytics";
 
 function App() {
   return (
     <div className="App">
       <BrowserRouter>
         <Routes>
-          <Route path="/" element={<Home />}>
-            <Route index element={<Home />} />
+          <Route element={<Layout />}>
+            <Route path="/" element={<Dashboard />} />
+            <Route path="/inventory" element={<Inventory />} />
+            <Route path="/inventory/new" element={<MinifigureForm />} />
+            <Route path="/inventory/:id" element={<MinifigureDetail />} />
+            <Route path="/inventory/:id/edit" element={<MinifigureForm />} />
+            <Route path="/sales" element={<Sales />} />
+            <Route path="/analytics" element={<Analytics />} />
           </Route>
         </Routes>
       </BrowserRouter>
+      <Toaster position="bottom-right" toastOptions={{ style: { borderRadius: 2, border: "1px solid #09090B" } }} />
     </div>
   );
 }
