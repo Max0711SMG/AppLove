@@ -72,13 +72,14 @@ STATUS_VALUES = ("in_stock", "sold", "gallery")
 
 
 class MinifigureBase(BaseModel):
-    serial_number: str  # was sku
+    serial_number: str
     name: str
     theme: Optional[str] = None
     condition: Optional[str] = "Gebraucht - Top"
     purchase_price: float = 0.0
     purchase_date: Optional[str] = None
     purchase_platform: Optional[str] = None
+    estimated_value: float = 0.0
     sale_price: Optional[float] = None
     sale_date: Optional[str] = None
     sale_platform: Optional[str] = None
@@ -102,6 +103,7 @@ class MinifigureUpdate(BaseModel):
     purchase_price: Optional[float] = None
     purchase_date: Optional[str] = None
     purchase_platform: Optional[str] = None
+    estimated_value: Optional[float] = None
     sale_price: Optional[float] = None
     sale_date: Optional[str] = None
     sale_platform: Optional[str] = None
