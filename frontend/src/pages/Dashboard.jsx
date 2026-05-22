@@ -34,9 +34,9 @@ export default function Dashboard() {
     }).catch(() => {});
   }, [range]);
 
-  // Gewinn (final) = revenue - cost_of_sold - global_expenses
-  const finalProfit = summary?.net_profit ?? 0;
-  const totalCost = (summary?.cost_of_sold ?? 0) + (summary?.global_expenses ?? 0);
+  // Cashflow-Gewinn = Σ Verkäufe − Σ aller Käufe & Ausgaben (kommt aus dem Backend)
+  const finalProfit = summary?.cashflow_profit ?? summary?.profit ?? 0;
+  const totalCost = summary?.total_outflow ?? 0;
 
   // Build bar chart series with revenue, cost, profit per period (profit accounts for cost only, expenses are global)
   const chartData = series.map((s) => ({
@@ -69,12 +69,12 @@ export default function Dashboard() {
           <StatCard testid="kpi-revenue" label="Umsatz" value={summary?.revenue ?? 0}
             sublabel={`${summary?.sold_count ?? 0} Verkäufe`} accent="#0055BF" />
           <StatCard testid="kpi-cost" label="Kosten gesamt" value={totalCost}
-            sublabel={`Einkauf ${fmt(summary?.cost_of_sold ?? 0)} + Ausgaben ${fmt(summary?.global_expenses ?? 0)}`} accent="#71717A" />
-          <StatCard testid="kpi-profit" label="Gewinn" value={finalProfit}
-            sublabel={`Ø ${fmt((summary?.sold_count ?? 0) > 0 ? finalProfit / summary.sold_count : 0)} / Verkauf`}
+            sublabel={`Einkauf ${fmt((summary?.collection_costs ?? 0) + (summary?.standalone_costs ?? 0) + (summary?.extras_costs ?? 0))} + Ausgaben ${fmt(summary?.global_expenses ?? 0)}`} accent="#71717A" />
+          <StatCard testid="kpi-profit" label="Gewinn (Cashflow)" value={finalProfit}
+            sublabel="Einnahmen − alle Kosten"
             accent={finalProfit >= 0 ? "#00963E" : "#E3000B"} />
           <StatCard testid="kpi-roi" label="Rendite (ROI)" raw={`${(summary?.roi ?? 0).toFixed(1)}%`}
-            sublabel="vs. Einkaufskosten" accent="#FFD500" />
+            sublabel="Gewinn / Ausgaben" accent="#FFD500" />
           <StatCard testid="kpi-stock-value" label="Lagerwert" value={summary?.stock_value ?? 0}
             sublabel={`${summary?.in_stock_count ?? 0} im Bestand`} accent="#E3000B" />
           <StatCard testid="kpi-gallery" label="Galerie" raw={`${summary?.gallery_count ?? 0}`}
@@ -100,16 +100,16 @@ export default function Dashboard() {
                 <EmptyChart label="Keine Verkäufe im Zeitraum" />
               ) : (
                 <ResponsiveContainer width="100%" height="100%">
-                  <BarChart data={chartData} margin={{ left: 8, right: 20, top: 28, bottom: 8 }} barGap={4}>
+                  <BarChart data={chartData} margin={{ left: 8, right: 20, top: 28, bottom: 8 }} barGap={3} barCategoryGap="35%">
                     <CartesianGrid stroke="#f4f4f5" vertical={false} strokeDasharray="2 2" />
                     <XAxis dataKey="period" tickLine={false} axisLine={{ stroke: "#e4e4e7" }} tick={{ fontSize: 11 }} />
                     <YAxis tickLine={false} axisLine={false} tickFormatter={(v) => `€${v}`} tick={{ fontSize: 11 }} width={50} />
                     <Tooltip contentStyle={tooltipStyle} labelStyle={tooltipLabel} formatter={(v, n) => [fmt(v), n]} cursor={{ fill: "rgba(9,9,11,0.04)" }} />
-                    <Bar dataKey="Umsatz" fill="#0055BF" maxBarSize={48} radius={[1, 1, 0, 0]}>
+                    <Bar dataKey="Umsatz" fill="#0055BF" maxBarSize={18} radius={[1, 1, 0, 0]}>
                       <LabelList dataKey="Umsatz" position="top" formatter={(v) => `€${v}`} style={labelStyle} />
                     </Bar>
-                    <Bar dataKey="Kosten" fill="#A1A1AA" maxBarSize={48} radius={[1, 1, 0, 0]} />
-                    <Bar dataKey="Gewinn" maxBarSize={48} radius={[1, 1, 0, 0]}>
+                    <Bar dataKey="Kosten" fill="#A1A1AA" maxBarSize={18} radius={[1, 1, 0, 0]} />
+                    <Bar dataKey="Gewinn" maxBarSize={18} radius={[1, 1, 0, 0]}>
                       {chartData.map((d, i) => (
                         <Cell key={i} fill={d.Gewinn >= 0 ? "#00963E" : "#E3000B"} />
                       ))}

@@ -123,13 +123,13 @@ export default function Reports() {
           <div className="p-6 sm:p-8 space-y-6">
             <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
               <ReportStat label="Umsatz" value={fmt(s.revenue || 0)} color="#0055BF" />
-              <ReportStat label="Bruttogewinn" value={fmt(s.profit || 0)} color={(s.profit || 0) >= 0 ? "#00963E" : "#E3000B"} />
+              <ReportStat label="Kosten gesamt" value={fmt(s.total_outflow || 0)} color="#71717A" />
               <ReportStat label="Ausgaben" value={fmt(s.global_expenses || 0)} color="#E3000B" />
-              <ReportStat label="Nettogewinn" value={fmt(s.net_profit || 0)} color={(s.net_profit || 0) >= 0 ? "#00963E" : "#E3000B"} />
+              <ReportStat label="Gewinn (Cashflow)" value={fmt(s.cashflow_profit ?? s.profit ?? 0)} color={(s.cashflow_profit ?? s.profit ?? 0) >= 0 ? "#00963E" : "#E3000B"} />
               <ReportStat label="Verkäufe" value={`${s.sold_count || 0}`} mono />
               <ReportStat label="Rendite" value={`${(s.roi || 0).toFixed(1)}%`} />
               <ReportStat label="Ø Verkauf" value={fmt(s.avg_sale_price || 0)} />
-              <ReportStat label="Ø Gewinn" value={fmt(s.avg_profit_per_sale || 0)} />
+              <ReportStat label="Lagerwert" value={fmt(s.stock_value || 0)} />
             </div>
 
             {data?.by_theme?.length > 0 && (

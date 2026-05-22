@@ -176,6 +176,18 @@ def date_in_range(date_str: Optional[str], start: Optional[str], end: Optional[s
     return True
 
 
+def eff_date(doc: dict, primary: str) -> Optional[str]:
+    """Effektives Datum: nutze primary (z.B. purchase_date / sale_date / date),
+    sonst fallback auf created_at (damit Altdaten ohne Datum nicht verloren gehen)."""
+    val = doc.get(primary)
+    if val:
+        return val[:10] if isinstance(val, str) else None
+    created = doc.get("created_at")
+    if created:
+        return created[:10] if isinstance(created, str) else None
+    return None
+
+
 async def build_collection_cost_map():
     """Map collection_id -> (purchase_price, total_figure_count_excluding_drafts)"""
     cols = await db.collections.find({}, {"_id": 0}).to_list(500)
@@ -478,30 +490,66 @@ async def _figures_in_range(start_date: Optional[str], end_date: Optional[str]):
 
 @api_router.get("/analytics/summary")
 async def analytics_summary(start_date: Optional[str] = None, end_date: Optional[str] = None):
+    """
+    Cashflow-Logik:
+      Gewinn = Σ Verkäufe (Cash IN)
+               − Σ aller Collection-Käufe (Cash OUT)
+               − Σ aller Einzelfigur-Käufe ohne Collection (Cash OUT)
+               − Σ aller Extra-Kosten (Cash OUT)
+               − Σ aller globalen Ausgaben (Cash OUT)
+    Datumsfilter wirken auf das jeweilige Datum (sale_date, purchase_date, date).
+    """
     all_docs = await db.minifigures.find({}, {"_id": 0}).to_list(5000)
     all_docs = [serialize_fig(d) for d in all_docs if not d.get("is_draft")]
     col_map = await build_collection_cost_map()
     in_stock = [d for d in all_docs if d.get("status") == "in_stock"]
     gallery = [d for d in all_docs if d.get("status") == "gallery"]
     sold_all = [d for d in all_docs if d.get("status") == "sold"]
+
+    # --- Cash IN: Verkäufe (gefiltert nach sale_date, Fallback: created_at) ---
     if start_date or end_date:
-        sold = [d for d in sold_all if date_in_range(d.get("sale_date"), start_date, end_date)]
+        sold = [d for d in sold_all if date_in_range(eff_date(d, "sale_date"), start_date, end_date)]
     else:
         sold = sold_all
-    stock_value = sum(cost_with_collection(d, col_map) for d in in_stock)
     revenue = sum(float(d.get("sale_price") or 0) for d in sold)
-    cost_of_sold = sum(cost_with_collection(d, col_map) for d in sold)
-    profit = revenue - cost_of_sold
-    roi = (profit / cost_of_sold * 100) if cost_of_sold > 0 else 0.0
-    avg_profit = (profit / len(sold)) if sold else 0.0
-    avg_sale = (revenue / len(sold)) if sold else 0.0
 
+    # --- Cash OUT: Collections (gefiltert nach purchase_date, Fallback: created_at) ---
+    cols = await db.collections.find({}, {"_id": 0}).to_list(500)
+    if start_date or end_date:
+        cols_in_range = [c for c in cols if date_in_range(eff_date(c, "purchase_date"), start_date, end_date)]
+    else:
+        cols_in_range = cols
+    collection_costs = sum(float(c.get("purchase_price") or 0) for c in cols_in_range)
+
+    # --- Cash OUT: Einzelfiguren ohne Collection (gefiltert nach purchase_date, Fallback: created_at) ---
+    standalone = [d for d in all_docs if not d.get("collection_id")]
+    if start_date or end_date:
+        standalone_in_range = [d for d in standalone if date_in_range(eff_date(d, "purchase_date"), start_date, end_date)]
+    else:
+        standalone_in_range = standalone
+    standalone_costs = sum(float(d.get("purchase_price") or 0) for d in standalone_in_range)
+
+    # --- Cash OUT: Extra-Kosten aller Figuren (gefiltert nach purchase_date, Fallback: created_at) ---
+    if start_date or end_date:
+        figs_for_extras = [d for d in all_docs if date_in_range(eff_date(d, "purchase_date"), start_date, end_date)]
+    else:
+        figs_for_extras = all_docs
+    extras_costs = sum(extras_total(d) for d in figs_for_extras)
+
+    # --- Cash OUT: globale Ausgaben (gefiltert nach date, Fallback: created_at) ---
     expenses = await db.expenses.find({}, {"_id": 0}).to_list(2000)
     if start_date or end_date:
-        expenses = [e for e in expenses if date_in_range(e.get("date"), start_date, end_date)]
+        expenses = [e for e in expenses if date_in_range(eff_date(e, "date"), start_date, end_date)]
     global_expenses = sum(float(e.get("amount") or 0) for e in expenses)
 
-    net_profit = profit - global_expenses
+    total_outflow = collection_costs + standalone_costs + extras_costs + global_expenses
+    cashflow_profit = revenue - total_outflow
+
+    # Bestandswert (Asset, kein Cashflow) — Kaufpreis der noch im Bestand befindlichen Figuren
+    stock_value = sum(cost_with_collection(d, col_map) for d in in_stock)
+
+    roi = (cashflow_profit / total_outflow * 100) if total_outflow > 0 else 0.0
+    avg_sale = (revenue / len(sold)) if sold else 0.0
 
     return {
         "total_items": len(all_docs),
@@ -510,12 +558,19 @@ async def analytics_summary(start_date: Optional[str] = None, end_date: Optional
         "gallery_count": len(gallery),
         "stock_value": round(stock_value, 2),
         "revenue": round(revenue, 2),
-        "cost_of_sold": round(cost_of_sold, 2),
-        "profit": round(profit, 2),
+        "collection_costs": round(collection_costs, 2),
+        "standalone_costs": round(standalone_costs, 2),
+        "extras_costs": round(extras_costs, 2),
         "global_expenses": round(global_expenses, 2),
-        "net_profit": round(net_profit, 2),
+        "total_outflow": round(total_outflow, 2),
+        # Cashflow-Gewinn ist der Hauptwert; "profit" + "net_profit" Aliase für Abwärtskompatibilität
+        "profit": round(cashflow_profit, 2),
+        "net_profit": round(cashflow_profit, 2),
+        "cashflow_profit": round(cashflow_profit, 2),
+        # Legacy-Feld (Brutto-Marge auf verkaufte Figuren) — nicht mehr im UI nutzen
+        "cost_of_sold": round(sum(cost_with_collection(d, col_map) for d in sold), 2),
         "roi": round(roi, 2),
-        "avg_profit_per_sale": round(avg_profit, 2),
+        "avg_profit_per_sale": round((cashflow_profit / len(sold)) if sold else 0.0, 2),
         "avg_sale_price": round(avg_sale, 2),
     }
 
@@ -533,24 +588,72 @@ async def _sold_with_allocated_cost(start_date, end_date):
 
 @api_router.get("/analytics/timeseries")
 async def analytics_timeseries(start_date: Optional[str] = None, end_date: Optional[str] = None, granularity: str = "month"):
-    docs = await _sold_with_allocated_cost(start_date, end_date)
+    """
+    Cashflow-Zeitreihe:
+      - Umsatz = Verkäufe in der Periode (sale_date)
+      - Kosten = Collection-Käufe + Einzelfigur-Käufe + Extras + globale Ausgaben in der Periode (purchase_date / date)
+      - Gewinn = Umsatz − Kosten
+    """
     fmt = "%Y-%m-%d" if granularity == "day" else "%Y-%m"
     by_period: dict = defaultdict(lambda: {"revenue": 0.0, "profit": 0.0, "cost": 0.0, "count": 0})
-    for d in docs:
-        sale_date = d.get("sale_date") or (d.get("updated_at") or "")[:10]
-        if not sale_date:
-            continue
+
+    def _period(date_str: Optional[str]):
+        if not date_str:
+            return None
         try:
-            dt = datetime.fromisoformat(sale_date[:10])
-            period = dt.strftime(fmt)
+            return datetime.fromisoformat(date_str[:10]).strftime(fmt)
         except Exception:
+            return None
+
+    # Verkäufe (Cash IN)
+    all_docs = await db.minifigures.find({}, {"_id": 0}).to_list(5000)
+    all_docs = [serialize_fig(d) for d in all_docs if not d.get("is_draft")]
+    sold = [d for d in all_docs if d.get("status") == "sold"]
+    if start_date or end_date:
+        sold = [d for d in sold if date_in_range(eff_date(d, "sale_date"), start_date, end_date)]
+    for d in sold:
+        p = _period(eff_date(d, "sale_date"))
+        if not p:
             continue
         revenue = float(d.get("sale_price") or 0)
-        cost = d.get("allocated_cost", 0)
-        by_period[period]["revenue"] += revenue
-        by_period[period]["cost"] += cost
-        by_period[period]["profit"] += (revenue - cost)
-        by_period[period]["count"] += 1
+        by_period[p]["revenue"] += revenue
+        by_period[p]["count"] += 1
+
+    # Collection-Käufe (Cash OUT)
+    cols = await db.collections.find({}, {"_id": 0}).to_list(500)
+    if start_date or end_date:
+        cols = [c for c in cols if date_in_range(eff_date(c, "purchase_date"), start_date, end_date)]
+    for c in cols:
+        p = _period(eff_date(c, "purchase_date"))
+        if not p:
+            continue
+        by_period[p]["cost"] += float(c.get("purchase_price") or 0)
+
+    # Einzelfigur-Käufe ohne Collection + Extras (Cash OUT)
+    figs_purchases = [d for d in all_docs]
+    if start_date or end_date:
+        figs_purchases = [d for d in figs_purchases if date_in_range(eff_date(d, "purchase_date"), start_date, end_date)]
+    for d in figs_purchases:
+        p = _period(eff_date(d, "purchase_date"))
+        if not p:
+            continue
+        if not d.get("collection_id"):
+            by_period[p]["cost"] += float(d.get("purchase_price") or 0)
+        by_period[p]["cost"] += extras_total(d)
+
+    # Globale Ausgaben (Cash OUT)
+    expenses = await db.expenses.find({}, {"_id": 0}).to_list(2000)
+    if start_date or end_date:
+        expenses = [e for e in expenses if date_in_range(eff_date(e, "date"), start_date, end_date)]
+    for e in expenses:
+        p = _period(eff_date(e, "date"))
+        if not p:
+            continue
+        by_period[p]["cost"] += float(e.get("amount") or 0)
+
+    for p, v in by_period.items():
+        v["profit"] = v["revenue"] - v["cost"]
+
     return [
         {"period": p, "revenue": round(v["revenue"], 2), "cost": round(v["cost"], 2), "profit": round(v["profit"], 2), "count": v["count"]}
         for p, v in sorted(by_period.items())

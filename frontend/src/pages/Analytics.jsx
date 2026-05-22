@@ -42,7 +42,8 @@ export default function Analytics() {
     Gewinn: s.profit,
   }));
 
-  const finalProfit = summary?.net_profit ?? 0;
+  const finalProfit = summary?.cashflow_profit ?? summary?.profit ?? 0;
+  const totalCost = summary?.total_outflow ?? 0;
 
   return (
     <div data-testid="analytics-page">
@@ -57,8 +58,8 @@ export default function Analytics() {
         {summary && (
           <div className="grid grid-cols-2 md:grid-cols-5 gap-3">
             <SmallStat label="Umsatz" value={fmt(summary.revenue)} accent="#0055BF" />
-            <SmallStat label="Kosten" value={fmt((summary.cost_of_sold || 0) + (summary.global_expenses || 0))} accent="#71717A" />
-            <SmallStat label="Gewinn" value={fmt(finalProfit)} accent={finalProfit >= 0 ? "#00963E" : "#E3000B"} color={finalProfit >= 0 ? "#00963E" : "#E3000B"} />
+            <SmallStat label="Kosten" value={fmt(totalCost)} accent="#71717A" />
+            <SmallStat label="Gewinn (Cashflow)" value={fmt(finalProfit)} accent={finalProfit >= 0 ? "#00963E" : "#E3000B"} color={finalProfit >= 0 ? "#00963E" : "#E3000B"} />
             <SmallStat label="Rendite" value={`${(summary.roi ?? 0).toFixed(1)}%`} accent="#FFD500" />
             <SmallStat label="Ø Verkaufspreis" value={fmt(summary.avg_sale_price ?? 0)} accent="#E3000B" />
           </div>
@@ -73,16 +74,16 @@ export default function Analytics() {
           <>
             <ChartCard title="Umsatz · Kosten · Gewinn im Zeitverlauf" code="A1" testid="chart-timeseries">
               <ResponsiveContainer width="100%" height={360}>
-                <BarChart data={chartData} margin={{ left: 8, right: 24, top: 30, bottom: 8 }} barGap={4}>
+                <BarChart data={chartData} margin={{ left: 8, right: 24, top: 30, bottom: 8 }} barGap={3} barCategoryGap="35%">
                   <CartesianGrid stroke="#f4f4f5" vertical={false} strokeDasharray="2 2" />
                   <XAxis dataKey="period" tickLine={false} axisLine={{ stroke: "#e4e4e7" }} tick={{ fontSize: 11 }} />
                   <YAxis tickLine={false} axisLine={false} tickFormatter={(v) => `€${v}`} tick={{ fontSize: 11 }} width={56} />
                   <Tooltip contentStyle={tooltipStyle} labelStyle={tooltipLabel} formatter={(v, n) => [fmt(v), n]} cursor={{ fill: "rgba(9,9,11,0.04)" }} />
-                  <Bar dataKey="Umsatz" fill="#0055BF" maxBarSize={56} radius={[1, 1, 0, 0]}>
+                  <Bar dataKey="Umsatz" fill="#0055BF" maxBarSize={20} radius={[1, 1, 0, 0]}>
                     <LabelList dataKey="Umsatz" position="top" formatter={(v) => `€${v}`} style={labelStyle} />
                   </Bar>
-                  <Bar dataKey="Kosten" fill="#A1A1AA" maxBarSize={56} radius={[1, 1, 0, 0]} />
-                  <Bar dataKey="Gewinn" maxBarSize={56} radius={[1, 1, 0, 0]}>
+                  <Bar dataKey="Kosten" fill="#A1A1AA" maxBarSize={20} radius={[1, 1, 0, 0]} />
+                  <Bar dataKey="Gewinn" maxBarSize={20} radius={[1, 1, 0, 0]}>
                     {chartData.map((d, i) => (
                       <Cell key={i} fill={d.Gewinn >= 0 ? "#00963E" : "#E3000B"} />
                     ))}

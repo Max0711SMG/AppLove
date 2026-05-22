@@ -1,0 +1,32 @@
+{
+  "summary": "Iteration 4 verifies the new Cashflow-Logik in /api/analytics/summary and /api/analytics/timeseries. Rewrote /app/backend/tests/backend_test.py to drop legacy seed-bound assertions (Star Wars Konvolut no longer exists) and added isolated-window (2029) tests for the user scenario and all edge cases. All 26 pytest cases pass. The user's exact scenario (Collection 100€ + Expense 10€ + 1 figure sold 120€ + 1 in_stock) returns cashflow_profit=10€, total_outflow=110€, ROI=9.09% — both at the global summary level (live prod data) and inside a date-range filter (2029-06).",
+  "backend_issues": {
+    "critical": [],
+    "minor": [
+      {"endpoint": "/api/analytics/summary", "issue": "Field 'standalone_costs'/'extras_costs' returned as int 0 (no float coercion) when no data — JSON shows 0 instead of 0.0. Cosmetic only; frontend handles both."},
+      {"endpoint": "/api/analytics/summary", "issue": "Legacy field 'cost_of_sold' still returned (was kept for back-compat). Consider deprecating in API docs since UI now uses cashflow_profit/total_outflow."}
+    ]
+  },
+  "frontend_issues": {"ui_bugs": [], "integration_issues": [], "design_issues": []},
+  "test_report_links": [
+    "/app/backend/tests/backend_test.py",
+    "/app/test_reports/pytest/pytest_results.xml"
+  ],
+  "action_items": [],
+  "critical_code_review_comments": [
+    "server.py analytics_summary: eff_date() fallback to created_at is a great safeguard for legacy data without purchase_date — verified working for the live prod row (collection has purchase_date=null, still counted).",
+    "build_collection_cost_map divides by max(count,1) — protects against empty collections. Good.",
+    "analytics_timeseries: extras are added per figure based on purchase_date (correct), but figures sold in period whose purchase was outside the period will have their extras counted in the purchase period — this matches Cashflow semantics correctly (cash-out happens at purchase, cash-in at sale).",
+    "Two collections sharing figures with the same collection_id is not possible by schema, so allocation is safe.",
+    "Minor: response 'standalone_costs' returns Python int 0 (not 0.0) when sum is empty — purely cosmetic.",
+    "Recommend deleting deprecated 'cost_of_sold' from summary response since UI no longer uses it (was kept for back-compat). File size 787 lines — still within the 700+ threshold; consider splitting analytics endpoints into a separate module if it grows further."
+  ],
+  "updated_files": ["/app/backend/tests/backend_test.py"],
+  "success_rate": {"backend": "100% (26/26)", "frontend": "not tested (backend-only request)"},
+  "test_credentials": "N/A (single-user, no auth)",
+  "seed_data_creation": "Created TEST_* fixtures in 2029-window (collections, figures, expenses). All deleted in pytest session teardown — verified prod data intact post-run.",
+  "retest_needed": false,
+  "main_agent_can_self_test": true,
+  "context_for_next_testing_agent": "Backend tests at /app/backend/tests/backend_test.py use isolated 2029 date window so they never collide with prod data. Cashflow contract: cashflow_profit = revenue − (collection_costs + standalone_costs + extras_costs + global_expenses). All four cash-out components are date-filtered by their respective date field with created_at fallback (eff_date helper). Drafts are excluded from all analytics. Timeseries groups by month (default) or day. Aliases 'profit' and 'net_profit' both equal cashflow_profit. Legacy 'cost_of_sold' still present in response but unused by UI.",
+  "rca of the issue": "N/A — feature verified working end-to-end."
+}
