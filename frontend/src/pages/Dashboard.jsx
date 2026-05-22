@@ -45,7 +45,7 @@ export default function Dashboard() {
         testid="dashboard-header"
       />
 
-      <div className="px-6 md:px-10 py-8 space-y-8">
+      <div className="px-4 sm:px-6 md:px-10 py-6 sm:py-8 space-y-6 sm:space-y-8">
         {/* KPIs */}
         <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-5 gap-3">
           <StatCard

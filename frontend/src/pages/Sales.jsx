@@ -25,7 +25,7 @@ export default function Sales() {
         subtitle={t.sales.subtitle}
       />
 
-      <div className="px-6 md:px-10 py-8 space-y-6">
+      <div className="px-4 sm:px-6 md:px-10 py-6 sm:py-8 space-y-6">
         <div className="grid grid-cols-2 md:grid-cols-4 gap-3">
           <SalesStat label={t.sales.count} value={items.length} mono accent="#09090B" />
           <SalesStat label={t.sales.totalRev} value={fmt(totalRevenue)} mono accent="#0055BF" />

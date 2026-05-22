@@ -39,7 +39,7 @@ export default function Analytics() {
         subtitle={t.analytics.subtitle}
       />
 
-      <div className="px-6 md:px-10 py-8 space-y-6">
+      <div className="px-4 sm:px-6 md:px-10 py-6 sm:py-8 space-y-6">
         {!hasData && (
           <div className="border border-dashed border-zinc-300 p-16 text-center bg-white">
             <div className="font-display text-xl uppercase">{t.analytics.notEnough}</div>

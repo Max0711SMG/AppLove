@@ -34,21 +34,21 @@ export default function MinifigureDetail() {
         title={m.name}
         subtitle={m.theme}
         right={
-          <div className="flex gap-2">
-            <Link to="/inventory" className="border border-zinc-200 text-zinc-900 px-4 py-2.5 text-xs font-bold uppercase tracking-wider hover:border-zinc-950 transition-colors flex items-center gap-2">
-              <ArrowLeft className="w-3.5 h-3.5" /> {t.common.back}
+          <div className="flex gap-2 w-full sm:w-auto">
+            <Link to="/inventory" className="flex-1 sm:flex-none border border-zinc-200 text-zinc-900 px-3 sm:px-4 py-2.5 text-xs font-bold uppercase tracking-wider hover:border-zinc-950 transition-colors flex items-center justify-center gap-2">
+              <ArrowLeft className="w-3.5 h-3.5" /> <span className="hidden sm:inline">{t.common.back}</span>
             </Link>
-            <Link to={`/inventory/${id}/edit`} className="border border-zinc-200 text-zinc-900 px-4 py-2.5 text-xs font-bold uppercase tracking-wider hover:border-zinc-950 transition-colors flex items-center gap-2">
+            <Link to={`/inventory/${id}/edit`} className="flex-1 sm:flex-none border border-zinc-200 text-zinc-900 px-3 sm:px-4 py-2.5 text-xs font-bold uppercase tracking-wider hover:border-zinc-950 transition-colors flex items-center justify-center gap-2">
               <Edit3 className="w-3.5 h-3.5" /> {t.common.edit}
             </Link>
-            <button onClick={handleDelete} className="bg-[#E3000B] text-white px-4 py-2.5 text-xs font-bold uppercase tracking-wider hover:bg-red-800 transition-colors flex items-center gap-2">
-              <Trash2 className="w-3.5 h-3.5" /> {t.common.delete}
+            <button onClick={handleDelete} className="flex-1 sm:flex-none bg-[#E3000B] text-white px-3 sm:px-4 py-2.5 text-xs font-bold uppercase tracking-wider hover:bg-red-800 transition-colors flex items-center justify-center gap-2">
+              <Trash2 className="w-3.5 h-3.5" /> <span className="hidden sm:inline">{t.common.delete}</span>
             </button>
           </div>
         }
       />
 
-      <div className="px-6 md:px-10 py-8 grid grid-cols-1 lg:grid-cols-3 gap-6">
+      <div className="px-4 sm:px-6 md:px-10 py-6 sm:py-8 grid grid-cols-1 lg:grid-cols-3 gap-6">
         <div className="lg:col-span-2 space-y-3">
           <div className="aspect-square border border-zinc-200 bg-white overflow-hidden">
             {m.images && m.images.length > 0 ? (

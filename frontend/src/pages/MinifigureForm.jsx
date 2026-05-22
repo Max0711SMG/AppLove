@@ -147,7 +147,7 @@ export default function MinifigureForm() {
         }
       />
 
-      <form onSubmit={onSubmit} className="px-6 md:px-10 py-8 space-y-6 max-w-5xl">
+      <form onSubmit={onSubmit} className="px-4 sm:px-6 md:px-10 py-6 sm:py-8 space-y-6 max-w-5xl">
         <Section title={t.form.sec.ident} code="01">
           <Grid>
             <Field label={t.form.sku} testid="form-sku">

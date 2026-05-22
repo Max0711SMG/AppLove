@@ -58,7 +58,7 @@ export default function Inventory() {
         }
       />
 
-      <div className="px-6 md:px-10 py-8 space-y-6">
+      <div className="px-4 sm:px-6 md:px-10 py-6 sm:py-8 space-y-6">
         {/* Filters */}
         <div className="border border-zinc-200 bg-white p-4 flex flex-wrap items-center gap-3" data-testid="inventory-filters">
           <div className="relative flex-1 min-w-[240px]">
