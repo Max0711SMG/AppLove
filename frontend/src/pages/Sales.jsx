@@ -9,6 +9,7 @@ import { t } from "@/lib/i18n";
 export default function Sales() {
   const [items, setItems] = useState([]);
   const [summary, setSummary] = useState(null);
+  const [sort, setSort] = useState("date_desc");
 
   useEffect(() => {
     Promise.all([
@@ -16,6 +17,20 @@ export default function Sales() {
       getSummary({ key: "all", start: null, end: null }),
     ]).then(([sold, s]) => { setItems(sold); setSummary(s); }).catch(() => {});
   }, []);
+
+  const sortedItems = React.useMemo(() => {
+    const arr = [...items];
+    const cmp = {
+      date_desc: (a, b) => (b.sale_date || b.updated_at || "").localeCompare(a.sale_date || a.updated_at || ""),
+      date_asc: (a, b) => (a.sale_date || a.updated_at || "").localeCompare(b.sale_date || b.updated_at || ""),
+      price_desc: (a, b) => Number(b.sale_price || 0) - Number(a.sale_price || 0),
+      price_asc: (a, b) => Number(a.sale_price || 0) - Number(b.sale_price || 0),
+      name_asc: (a, b) => (a.name || "").localeCompare(b.name || ""),
+      name_desc: (a, b) => (b.name || "").localeCompare(a.name || ""),
+    };
+    arr.sort(cmp[sort] || cmp.date_desc);
+    return arr;
+  }, [items, sort]);
 
   // KPIs aus Summary (mathematisch konsistent mit allen anderen Seiten)
   const totalRevenue = summary?.revenue ?? 0;
@@ -37,8 +52,18 @@ export default function Sales() {
           <SalesStat testid="sales-kpi-stock-value" label="Bestandswert" value={fmt(stockValue)} accent="#E3000B" />
         </div>
 
-        <div className="text-[11px] font-mono-data text-zinc-500 uppercase tracking-wider px-1">
-          Cashflow-Gewinn = Σ Verkäufe − Σ Sammlungen − Σ Einzelfigur-Käufe − Σ Extras − Σ globale Ausgaben.
+        {/* Sort bar */}
+        <div className="flex items-center gap-2 px-1">
+          <span className="font-mono-data text-[10px] uppercase tracking-[0.22em] text-zinc-500">Sortieren</span>
+          <select value={sort} onChange={(e) => setSort(e.target.value)} data-testid="sales-sort"
+            className="border border-zinc-200 bg-white px-3 py-1.5 text-xs focus:outline-none focus:border-zinc-950">
+            <option value="date_desc">Datum (neueste zuerst)</option>
+            <option value="date_asc">Datum (älteste zuerst)</option>
+            <option value="price_desc">Preis (absteigend)</option>
+            <option value="price_asc">Preis (aufsteigend)</option>
+            <option value="name_asc">Name (A → Z)</option>
+            <option value="name_desc">Name (Z → A)</option>
+          </select>
         </div>
 
         <div className="border border-zinc-200 bg-white" data-testid="sales-table">
@@ -63,7 +88,7 @@ export default function Sales() {
                   </tr>
                 </thead>
                 <tbody>
-                  {items.map((r) => (
+                  {sortedItems.map((r) => (
                     <tr key={r.id} className="border-b border-zinc-100 hover:bg-zinc-50 transition-colors">
                       <td className="py-3 px-5 font-mono-data text-xs">{r.serial_number}</td>
                       <td className="py-3 px-4 text-sm font-medium">
